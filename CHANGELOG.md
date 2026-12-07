@@ -10,6 +10,11 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+### Added
+- Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
+  changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
+  the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
+
 ## [0.3.1] - 2026-11-26
 
 ### Added

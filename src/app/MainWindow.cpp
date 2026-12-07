@@ -1038,7 +1038,8 @@ void MainWindow::showKeyReference() {
 Drag on empty canvas → zig-zag chain. Hold Alt → no snapping.<br>
 Click → select molecule (Shift adds, Alt: single atom). Shift+drag → box select.<br>
 Drag a bond, or Ctrl+drag anything → move; hold Shift while moving for snap guides; Alt+drag → move a copy.<br>
-Wheel → zoom. Middle/right drag or Space+drag → pan.</p>
+Wheel → zoom. Middle/right drag or Space+drag → pan.<br>
+Trackpad: two-finger scroll → pan, pinch → zoom, two-finger double tap → zoom in / back to fit.</p>
 <p>Every key and command is rebindable in <i>Edit → Keyboard Shortcuts</i> (Ctrl+Alt+K).</p>)";
     QDialog dlg(this);
     dlg.setWindowTitle("Keyboard Reference");
