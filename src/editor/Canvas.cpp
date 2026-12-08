@@ -24,6 +24,8 @@
 #include <QResizeEvent>
 #include <QLabel>
 #include <QMimeData>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
@@ -1065,6 +1067,19 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
 
 void Canvas::wheelEvent(QWheelEvent* e) {
     fitPending_ = false;
+    // A trackpad (or other precise scrolling surface) scrolls in phases or pixels: two fingers pan, 1:1, whatever the
+    // wheel setting, and Ctrl+scroll (how Windows reports a pinch) zooms. Pinches on macOS and Linux arrive as gestures.
+    const bool precise = e->phase() != Qt::NoScrollPhase || !e->pixelDelta().isNull() ||
+                         (e->device() && e->device()->type() == QInputDevice::DeviceType::TouchPad);
+    if (precise) {
+        if (e->modifiers() & Qt::ControlModifier) {
+            zoomBy(std::pow(1.0015, e->angleDelta().y()), e->position());
+            return;
+        }
+        pan_ += e->pixelDelta().isNull() ? QPointF(e->angleDelta()) * 0.5 : QPointF(e->pixelDelta());
+        update();
+        return;
+    }
     if (e->modifiers() & Qt::ShiftModifier) {
         pan_ += QPointF(e->angleDelta().y(), e->angleDelta().x()) * 0.5;
         update();
@@ -1085,6 +1100,22 @@ void Canvas::leaveEvent(QEvent*) {
 }
 
 bool Canvas::event(QEvent* e) {
+    // Trackpad gestures: pinch zooms around the fingers; a two-finger double tap (smart zoom) zooms in on the spot,
+    // or back out to the whole drawing if it was fitted.
+    if (e->type() == QEvent::NativeGesture) {
+        auto* g = static_cast<QNativeGestureEvent*>(e);
+        switch (g->gestureType()) {
+        case Qt::ZoomNativeGesture:
+            zoomBy(1.0 + g->value(), g->position());
+            return true;
+        case Qt::SmartZoomNativeGesture:
+            if (fitPending_) zoomBy(2.5, g->position());
+            else zoomToFit();
+            return true;
+        default:
+            break;
+        }
+    }
     // Tab cycles hover targets instead of moving focus.
     if (e->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(e);
