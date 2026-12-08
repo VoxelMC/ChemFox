@@ -1,0 +1,11 @@
+# ChemDraw test files
+
+Copied unchanged from RDKit's test data (`Code/GraphMol/test_data/CDXML/` at
+github.com/rdkit/rdkit), BSD 3-Clause licence, Copyright (c) 2006-2015 Rational Discovery LLC,
+Greg Landrum, and Julie Penzotti and others.
+
+| File | What it covers |
+| --- | --- |
+| `ring-stereo1.cdx`, `ring-stereo1.cdxml` | trans-decalin with two hashed bonds, in both formats |
+| `rxn1.cdxml` | a reaction scheme: two reactants, one product, atom maps |
+| `reaction-with-boc.cdxml` | a scheme with an agent above the arrow, plus a structure outside the scheme |

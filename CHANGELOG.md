@@ -11,9 +11,17 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 ## [Unreleased]
 
 ### Added
+- ChemDraw import (#6): File → Open and File → Import Structure read binary `.cdx` and XML `.cdxml` files. The
+  structures keep ChemDraw's layout, wedges and hashes, charges and atom maps, and each reaction step in the file
+  becomes a scheme step with an arrow from its reactants to its products (reagents drawn above the arrow stay there).
+  ChemDraw's own arrows, text, captions, colours and fonts are not read yet. A ChemDraw file opens as a new untitled
+  drawing, so saving never writes over it. On macOS, ChemFox appears under Open With for ChemDraw files.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
+### Changed
+- Built against RDKit 2026.09.3 (was 2024.03.6), which brings Revvity's ChemDraw parser.
+
 ### Fixed
 - Bonds join cleanly (#24). The wide end of a wedge runs into the next bond with a sharp corner instead of ending
   square with a gap on one side and a spur on the other. A centred double bond such as C=O is symmetric on a slanted

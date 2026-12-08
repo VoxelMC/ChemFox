@@ -1803,40 +1803,61 @@ void Canvas::cut() {
     deleteSelection();
 }
 
+QPointF Canvas::defaultInsertPoint() const {
+    return mouseInside_ ? toModel(lastMouse_) : toModel(rect().center());
+}
+
+void Canvas::insertDocument(const Document& source, QPointF at, const QString& undoText, bool withSchemes) {
+    const Document* src = &source;
+    QSet<QString> newIds;
+    edit(undoText, [&](Document& d) {
+        QRectF b;
+        for (const auto& m : src->molecules) b |= m.bounds().adjusted(-0.01, -0.01, 0.01, 0.01);
+        for (const auto& a : src->arrows) b |= QRectF(a.tail(), a.head()).normalized().adjusted(-0.01, -0.01, 0.01, 0.01);
+        for (const auto& t : src->texts) b |= QRectF(t.x, t.y, 0.01, 0.01);
+        QPointF off = at - b.center();
+        QHash<QString, QString> atomIds, bondIds, molIds, arrowIds;
+        for (auto m : src->molecules) {
+            QHash<QString, QString> ren;
+            for (auto& a : m.atoms) ren[a.id] = d.newId("a");
+            atomIds.insert(ren);
+            m.renameAtoms(ren);
+            for (auto& bd : m.bonds) { QString nid = d.newId("b"); bondIds[bd.id] = nid; bd.id = nid; }
+            const QString oldId = m.id;
+            m.id = d.newId("m");
+            molIds[oldId] = m.id;
+            m.translate(off);
+            newIds.insert(m.id);
+            d.molecules.push_back(m);
+        }
+        for (auto a : src->arrows) { const QString oldId = a.id; a.id = d.newId("r"); arrowIds[oldId] = a.id; a.translate(off); newIds.insert(a.id); d.arrows.push_back(a); }
+        for (auto t : src->texts) { t.id = d.newId("t"); t.x += off.x(); t.y += off.y(); newIds.insert(t.id); d.texts.push_back(t); }
+        QSet<QString> srcCurved;
+        for (const auto& c : src->curved) srcCurved.insert(c.id);
+        newIds.unite(edits::copyCurved(d, src->curved, atomIds, bondIds, off, srcCurved));
+        if (withSchemes) {
+            for (auto sc : src->schemes) {
+                auto remap = [&](QStringList& l) { for (auto& id : l) id = molIds.value(id); l.removeAll(QString()); };
+                sc.id = d.newId("s");
+                for (auto& st : sc.steps) {
+                    remap(st.reactants); remap(st.agents); remap(st.products); remap(st.noPlus);
+                    st.arrow = arrowIds.value(st.arrow);
+                }
+                d.schemes.push_back(sc);
+            }
+            d.pruneSchemes();
+        }
+    });
+    selected_ = newIds;
+    update();
+}
+
 void Canvas::paste() {
     const QMimeData* mime = QApplication::clipboard()->mimeData();
     if (!mime) return;
     QPointF at = mouseInside_ ? toModel(lastMouse_) : toModel(rect().center());
     if (mime->hasFormat(io::kMimeType)) {
-        auto src = io::fromJson(mime->data(io::kMimeType));
-        if (!src) return;
-        QSet<QString> newIds;
-        edit("Paste", [&](Document& d) {
-            QRectF b;
-            for (const auto& m : src->molecules) b |= m.bounds().adjusted(-0.01, -0.01, 0.01, 0.01);
-            for (const auto& a : src->arrows) b |= QRectF(a.tail(), a.head()).normalized().adjusted(-0.01, -0.01, 0.01, 0.01);
-            for (const auto& t : src->texts) b |= QRectF(t.x, t.y, 0.01, 0.01);
-            QPointF off = at - b.center();
-            QHash<QString, QString> atomIds, bondIds;
-            for (auto m : src->molecules) {
-                QHash<QString, QString> ren;
-                for (auto& a : m.atoms) ren[a.id] = d.newId("a");
-                atomIds.insert(ren);
-                m.renameAtoms(ren);
-                for (auto& bd : m.bonds) { QString nid = d.newId("b"); bondIds[bd.id] = nid; bd.id = nid; }
-                m.id = d.newId("m");
-                m.translate(off);
-                newIds.insert(m.id);
-                d.molecules.push_back(m);
-            }
-            for (auto a : src->arrows) { a.id = d.newId("r"); a.translate(off); newIds.insert(a.id); d.arrows.push_back(a); }
-            for (auto t : src->texts) { t.id = d.newId("t"); t.x += off.x(); t.y += off.y(); newIds.insert(t.id); d.texts.push_back(t); }
-            QSet<QString> srcCurved;
-            for (const auto& c : src->curved) srcCurved.insert(c.id);
-            newIds.unite(edits::copyCurved(d, src->curved, atomIds, bondIds, off, srcCurved));
-        });
-        selected_ = newIds;
-        update();
+        if (auto src = io::fromJson(mime->data(io::kMimeType))) insertDocument(*src, at, "Paste");
         return;
     }
     if (mime->hasText()) {

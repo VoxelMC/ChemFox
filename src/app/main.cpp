@@ -2,6 +2,7 @@
 #include "core/chem/Chem.h"
 #include "core/commands/Edits.h"
 #include "editor/Groups.h"
+#include "io/ChemDraw.h"
 #include "io/Emf.h"
 #include "io/Export.h"
 #include "io/Native.h"
@@ -37,6 +38,8 @@ int exportCli(const QCommandLineParser& cli) {
     if (lower.startsWith("smiles:") || lower.startsWith("inchi=")) {
         auto mols = cd::chem::fromText(in.startsWith("smiles:", Qt::CaseInsensitive) ? in.mid(7) : in, &err);
         cd::edits::insertMolecules(doc, mols, {0, 0});
+    } else if (cd::io::isChemDrawPath(lower)) {
+        if (auto d = cd::io::loadChemDraw(in, &err)) doc = *d;
     } else if (lower.endsWith(".mol") || lower.endsWith(".sdf") || lower.endsWith(".smi")) {
         cd::edits::insertMolecules(doc, cd::io::importFile(in, &err), {0, 0});
     } else if (auto d = cd::io::loadFile(in, &err)) {

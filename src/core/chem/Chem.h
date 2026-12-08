@@ -4,6 +4,7 @@
 
 #include "core/model/Document.h"
 
+#include <QByteArray>
 #include <QHash>
 #include <QMap>
 #include <optional>
@@ -51,6 +52,21 @@ std::vector<Molecule> fromMolBlocks(const QString& text, QString* error = nullpt
 std::vector<Molecule> fromText(const QString& text, QString* error = nullptr);
 
 QString toMolBlock(const Molecule& m);
+
+// ChemDraw import, binary .cdx or XML .cdxml (told apart by content). Unlike the importers above,
+// the molecules keep their places relative to each other (one scale for the whole drawing, so the
+// median bond is 1.0; the drawing as a whole is centred on the origin) and the wedges and hashes
+// drawn in ChemDraw. Reaction steps come back as indexes into `molecules`, in reading order.
+struct ChemDrawStep {
+    std::vector<int> reactants, agents, products;
+};
+struct ChemDrawContent {
+    std::vector<Molecule> molecules;
+    std::vector<std::vector<ChemDrawStep>> schemes;
+};
+ChemDrawContent fromChemDraw(const QByteArray& data, QString* error = nullptr);
+// False when this RDKit was built without Revvity's ChemDraw parser: it then reads CDXML only.
+bool canReadCdx();
 
 // --- reactions ---------------------------------------------------------------
 struct ReactionText {
