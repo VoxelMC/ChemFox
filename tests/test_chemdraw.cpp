@@ -1,11 +1,17 @@
 #include "core/chem/Chem.h"
+#include "core/model/Geometry.h"
 #include "editor/Canvas.h"
+#include "io/Cdx.h"
 #include "io/ChemDraw.h"
+
+#include "render/Renderer.h"
+#include "style/Style.h"
 
 #include "app.h"
 
 #include <QFile>
 #include <QLineF>
+#include <QtEndian>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -95,9 +101,11 @@ TEST_CASE("ChemDraw: a reaction scheme becomes a scheme step with an arrow") {
     CHECK(a.x2 < p->bounds().left());
     CHECK(a.x2 - a.x1 > 1.0);
     CHECK(a.y1 == Approx(a.y2));
-    // The drawing as a whole is centred on the origin.
+    // The drawing as a whole (structures, arrows, text) is centred on the origin.
     QRectF all;
     for (const auto& m : d.molecules) all |= m.bounds();
+    for (const auto& ar : d.arrows) all |= QRectF(ar.tail(), ar.head()).normalized();
+    for (const auto& t : d.texts) all |= QRectF(t.x, t.y, 0.01, 0.01);
     CHECK(all.center().x() == Approx(0).margin(1e-6));
     CHECK(all.center().y() == Approx(0).margin(1e-6));
 }
@@ -109,10 +117,177 @@ TEST_CASE("ChemDraw: agents go above the arrow; structures outside the scheme st
     const Step& st = d.schemes[0].steps[0];
     CHECK(st.reactants.size() == 1);
     CHECK(st.products.size() == 1);
-    REQUIRE(st.agents.size() == 1);
-    CHECK(chem::smiles(*d.molecule(st.agents[0])) == "C1CCC1");
-    int inScheme = int(st.reactants.size() + st.agents.size() + st.products.size());
-    CHECK(inScheme == 3);
+    // Cyclopropane is drawn above the arrow and cyclobutane below: both are reagents.
+    REQUIRE(st.agents.size() == 2);
+    QStringList agents{chem::smiles(*d.molecule(st.agents[0])), chem::smiles(*d.molecule(st.agents[1]))};
+    agents.sort();
+    CHECK(agents == QStringList{"C1CC1", "C1CCC1"});
+    // The step uses the arrow drawn in the file.
+    REQUIRE(d.arrows.size() == 1);
+    CHECK(st.arrow == d.arrows[0].id);
+}
+
+TEST_CASE("ChemDraw: arrows, arrow labels, captions, arcs and branching steps") {
+    testApp();  // captions are measured with ChemFox's fonts
+    Document d = load("scheme-drawing.cdxml");
+    // Propane, butane and ethanol; "ENZ" (which ChemDraw would read as a generic nickname) is not a molecule.
+    REQUIRE(d.molecules.size() == 3);
+    QHash<QString, const Molecule*> bySmiles;
+    for (const auto& m : d.molecules) bySmiles[chem::smiles(m)] = &m;
+    REQUIRE((bySmiles.contains("CCC") && bySmiles.contains("CCCC") && bySmiles.contains("CCO")));
+    const Molecule *propane = bySmiles["CCC"], *butane = bySmiles["CCCC"], *ethanol = bySmiles["CCO"];
+
+    // Both straight arrows exactly where ChemDraw drew them, in bond units (30 pt bonds).
+    REQUIRE(d.arrows.size() == 2);
+    const Arrow* across = nullptr;
+    for (const auto& a : d.arrows)
+        if (std::abs(a.y1 - a.y2) < 1e-6) across = &a;
+    REQUIRE(across);
+    double right = -1e9;
+    for (const auto& a : propane->atoms) right = std::max(right, a.x);
+    CHECK(across->x1 - right == Approx(20.0 / 30).margin(1e-3));
+    CHECK(across->x2 - across->x1 == Approx(80.0 / 30).margin(1e-3));
+    CHECK(across->kind == ArrowKind::Forward);
+    // The label above it in the file becomes the arrow's own text, bold as it was.
+    CHECK(across->above == "**ENZ**");
+
+    // The scheme branches: propane is the reactant of both steps.
+    REQUIRE(d.schemes.size() == 1);
+    REQUIRE(d.schemes[0].steps.size() == 2);
+    const Step &s1 = d.schemes[0].steps[0], &s2 = d.schemes[0].steps[1];
+    CHECK(s1.reactants == QStringList{propane->id});
+    CHECK(s1.products == QStringList{butane->id});
+    CHECK(s1.arrow == across->id);  // named in the file by the older <graphic> standing in for the arrow
+    CHECK(s2.reactants == QStringList{propane->id});
+    CHECK(s2.products == QStringList{ethanol->id});
+    CHECK(s2.arrow != s1.arrow);
+
+    // The bold centred caption, centred under propane as in ChemDraw.
+    REQUIRE(d.texts.size() == 1);
+    const TextBox& t = d.texts[0];
+    CHECK(t.text == "**Propane**");
+    CHECK(t.align == "center");
+    Renderer r(styles::resolveNamed(d.styleName));
+    const QRectF tr = r.textRect(t);
+    const double cx = t.x + r.toModel({tr.width(), 0}).x() / 2;
+    CHECK(cx == Approx(propane->bounds().center().x()).margin(0.05));
+    CHECK(t.y > propane->bounds().bottom());
+
+    // The 90° arc: a curved arrow with free ends, a fishhook, bulging away from its centre.
+    REQUIRE(d.curved.size() == 1);
+    const CurvedArrow& c = d.curved[0];
+    CHECK_FALSE(c.from.attached());
+    CHECK(c.half);
+    CHECK(c.manual);
+    CHECK(std::abs(c.bulge) == Approx((1 - std::sqrt(0.5)) / (2 * std::sqrt(0.5))).margin(1e-3));
+    CHECK(geom::len(c.to.pos() - c.from.pos()) == Approx(std::sqrt(2.0)).margin(1e-3));
+}
+
+namespace {
+
+// A minimal CDX writer for the binary reader's test: objects, properties, and the end-of-object tag.
+struct CdxWriter {
+    QByteArray b = QByteArray("VjCD0100\x04\x03\x02\x01", 12) + QByteArray(10, '\0');
+    void u16(quint16 v) { char c[2]; qToLittleEndian(v, c); b.append(c, 2); }
+    void u32(quint32 v) { char c[4]; qToLittleEndian(v, c); b.append(c, 4); }
+    void begin(quint16 tag, quint32 id) { u16(tag); u32(id); }
+    void end() { u16(0); }
+    void prop(quint16 tag, const QByteArray& v) { u16(tag); u16(quint16(v.size())); b.append(v); }
+    static QByteArray i32s(std::initializer_list<double> pts) {
+        QByteArray v;
+        for (double p : pts) { char c[4]; qToLittleEndian(qint32(std::lround(p * 65536)), c); v.append(c, 4); }
+        return v;
+    }
+    static QByteArray int16(qint16 x) { char c[2]; qToLittleEndian(x, c); return QByteArray(c, 2); }
+    static QByteArray ids(std::initializer_list<quint32> l) {
+        QByteArray v;
+        for (quint32 x : l) { char c[4]; qToLittleEndian(x, c); v.append(c, 4); }
+        return v;
+    }
+    static QByteArray text(const QByteArray& s, quint16 face) {  // one style run
+        QByteArray v = int16(1);
+        for (qint16 x : {qint16(0), qint16(3), qint16(face), qint16(200), qint16(3)}) v += int16(x);
+        return v + s;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ChemDraw: the binary CDX drawing layer reads like CDXML") {
+    CdxWriter w;
+    w.begin(0x8000, 0);                       // document
+    w.prop(0x0805, CdxWriter::i32s({30}));    // BondLength
+    w.prop(0x080B, CdxWriter::int16(3) + CdxWriter::int16(0) + CdxWriter::int16(240) + CdxWriter::int16(0));  // captions 12 pt
+    w.begin(0x8001, 1);                       // page
+    w.begin(0x8003, 10);                      // fragment: one node with a label
+    w.begin(0x8004, 11);
+    w.prop(0x0200, CdxWriter::i32s({90, 135}));  // 2DPosition: y then x
+    w.prop(0x0400, CdxWriter::int16(7));         // GenericNickname
+    w.begin(0x8006, 12);
+    w.prop(0x0204, CdxWriter::i32s({84, 130, 92, 152}));  // BoundingBox: top left bottom right
+    w.prop(0x0700, CdxWriter::text("ENZ", 1));
+    w.end();
+    w.end();
+    w.end();
+    w.begin(0x8006, 60);                      // a caption
+    w.prop(0x0200, CdxWriter::i32s({130, 50}));
+    w.prop(0x0204, CdxWriter::i32s({121, 30, 131, 70}));
+    w.prop(0x0709, CdxWriter::text("Caf\xc3\xa9\rline 2", 1));  // UTF-8, two lines
+    w.prop(0x080C, QByteArray(1, '\x01'));                        // centred
+    w.end();
+    w.begin(0x8021, 70);                      // arrow
+    w.prop(0x0207, CdxWriter::i32s({180, 100, 0}));
+    w.prop(0x0208, CdxWriter::i32s({100, 100, 0}));
+    w.prop(0x0A35, CdxWriter::int16(2));      // full head
+    w.prop(0x0A33, CdxWriter::int16(300));    // double shaft...
+    w.prop(0x0A36, CdxWriter::int16(3));      // ...with half heads: equilibrium
+    w.end();
+    w.begin(0x8007, 71);                      // the older graphic for the same arrow
+    w.prop(0x0204, CdxWriter::i32s({100, 180, 100, 100}));
+    w.prop(0x0A00, CdxWriter::int16(1));
+    w.prop(0x0A02, CdxWriter::int16(8));
+    w.end();
+    w.begin(0x800d, 80);
+    w.begin(0x800e, 81);
+    w.prop(0x0C01, CdxWriter::ids({10}));
+    w.prop(0x0C02, CdxWriter::ids({60}));
+    w.prop(0x0C04, CdxWriter::ids({71}));
+    w.prop(0x0C05, CdxWriter::ids({10}));
+    w.end();
+    w.end();
+    w.end();  // page
+    w.end();  // document
+
+    QString err;
+    auto dr = io::cdx::parseDrawing(w.b, &err);
+    INFO(err.toStdString());
+    REQUIRE(dr.has_value());
+    CHECK(dr->bondLength == Approx(30));
+    CHECK(dr->captionSize == Approx(12));
+    CHECK(dr->nodes.value(11) == QPointF(135, 90));
+    REQUIRE(dr->labelFragments.contains(10));
+    CHECK(dr->labelFragments[10].text == "ENZ");
+    CHECK(dr->labelFragments[10].bold);
+    CHECK(dr->labelFragments[10].box == QRectF(QPointF(130, 84), QPointF(152, 92)));
+    REQUIRE(dr->texts.size() == 1);
+    CHECK(dr->texts[0].text == QString::fromUtf8("Caf\xc3\xa9\nline 2"));
+    CHECK(dr->texts[0].align == "center");
+    CHECK(dr->texts[0].bold);
+    CHECK(dr->texts[0].size == Approx(10));  // the run's 200 twentieths of a point
+    REQUIRE(dr->arrows.size() == 1);  // the graphic is the same arrow
+    const auto& a = dr->arrows[0];
+    CHECK(a.head == QPointF(180, 100));
+    CHECK(a.tail == QPointF(100, 100));
+    CHECK(a.shaftSpacing == 300);
+    CHECK(a.tailPos == "HalfLeft");
+    CHECK(dr->arrowIndex(71) == 0);
+    REQUIRE(dr->schemes.size() == 1);
+    CHECK(dr->schemes[0][0].reactants == std::vector<quint32>{10});
+    CHECK(dr->schemes[0][0].above == std::vector<quint32>{10});
+
+    // Truncated data keeps what was read instead of failing.
+    CHECK(io::cdx::parseDrawing(w.b.left(w.b.size() - 20)).has_value());
+    CHECK_FALSE(io::cdx::parseDrawing("VjCD0100").has_value());
 }
 
 TEST_CASE("ChemDraw: unreadable data reports an error") {

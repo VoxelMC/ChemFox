@@ -24,9 +24,7 @@
 
 #include <QRegularExpression>
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <map>
 #include <memory>
 #include <sstream>
 
@@ -559,51 +557,26 @@ ChemDrawContent fromChemDraw(const QByteArray& data, QString* error) {
                          : "No structures found";
         return out;
     }
-
     // One scale for the whole drawing so the structures keep their sizes and places.
     FromRdOptions opt;
     opt.scale = medianBond(all);
     opt.centre = false;
     opt.drawnWedges = true;
-    // Reaction roles RDKit records from the file's <scheme><step> elements, by scheme then step id.
-    struct Role { int order; int index; };
-    std::map<int, std::map<int, std::array<std::vector<Role>, 3>>> steps;
-    auto prop = [](const RDKit::ROMol& m, const char* key, int* v) {
-        try { return m.getPropIfPresent(key, *v); } catch (...) { return false; }
-    };
     for (const auto& mol : mols) {
         if (!mol || !mol->getNumAtoms()) continue;
-        const int index = int(out.molecules.size());
-        const bool flat = mol->getNumConformers() == 0;
         FromRdOptions o = opt;
-        o.computeCoords = flat;
-        o.centre = flat;
-        out.molecules.push_back(fromRd(*mol, o));
-        int scheme = 0, step = 0, order = 0;
-        if (!prop(*mol, "CDX_SCHEME_ID", &scheme) || !prop(*mol, "CDX_STEP_ID", &step)) continue;
-        auto& roles = steps[scheme][step];
-        if (prop(*mol, "CDX_REAGENT_ID", &order)) roles[0].push_back({order, index});
-        else if (prop(*mol, "CDX_AGENT_ID", &order)) roles[1].push_back({order, index});
-        else if (prop(*mol, "CDX_PRODUCT_ID", &order)) roles[2].push_back({order, index});
-    }
-
-    QRectF all2;
-    for (const auto& m : out.molecules) all2 |= m.bounds();
-    for (auto& m : out.molecules) m.translate(-all2.center());
-
-    for (auto& [schemeId, stepMap] : steps) {
-        std::vector<ChemDrawStep> scheme;
-        for (auto& [stepId, roles] : stepMap) {
-            std::array<std::vector<int>, 3> lists;
-            for (int r = 0; r < 3; ++r) {
-                auto& v = roles[r];
-                std::stable_sort(v.begin(), v.end(), [](const Role& a, const Role& b) { return a.order < b.order; });
-                for (const auto& role : v) lists[r].push_back(role.index);
-            }
-            if (lists[0].empty() && lists[2].empty()) continue;
-            scheme.push_back({lists[0], lists[1], lists[2]});
+        o.computeCoords = o.centre = mol->getNumConformers() == 0;
+        int frag = 0;  // stored as int; the node ids below as unsigned
+        try { mol->getPropIfPresent("CDX_FRAG_ID", frag); } catch (...) { frag = 0; }
+        std::vector<quint32> nodes;
+        for (auto at : mol->atoms()) {
+            unsigned id = 0;
+            try { at->getPropIfPresent("_CDX_ATOM_ID", id); } catch (...) { id = 0; }
+            nodes.push_back(id);
         }
-        if (!scheme.empty()) out.schemes.push_back(std::move(scheme));
+        out.molecules.push_back(fromRd(*mol, o));  // atoms keep RDKit's order
+        out.fragmentIds.push_back(quint32(std::max(frag, 0)));
+        out.nodeIds.push_back(std::move(nodes));
     }
     return out;
 }

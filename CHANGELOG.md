@@ -11,11 +11,14 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 ## [Unreleased]
 
 ### Added
-- ChemDraw import (#6): File → Open and File → Import Structure read binary `.cdx` and XML `.cdxml` files. The
-  structures keep ChemDraw's layout, wedges and hashes, charges and atom maps, and each reaction step in the file
-  becomes a scheme step with an arrow from its reactants to its products (reagents drawn above the arrow stay there).
-  ChemDraw's own arrows, text, captions, colours and fonts are not read yet. A ChemDraw file opens as a new untitled
-  drawing, so saving never writes over it. On macOS, ChemFox appears under Open With for ChemDraw files.
+- ChemDraw import (#6): File → Open and File → Import Structure read binary `.cdx` and XML `.cdxml` files, keeping
+  the drawing's layout. Structures come in with ChemDraw's wedges and hashes, charges and atom maps; reaction arrows
+  where they were drawn (equilibrium, retrosynthetic, no-go, dashed and double-headed arrows too, arcs as curved
+  arrows); captions as text; and each reaction step as a scheme step, including schemes that branch, with the labels
+  above and below its arrow ("STR", conditions) as the arrow's text. Labels ChemDraw tried and failed to read as
+  chemistry come in as text. Colours, fonts, boxes, brackets and other shapes are not read, and electron-pushing
+  arrows aren't attached to their atoms. A ChemDraw file opens as a new untitled drawing, so saving never writes over
+  it. On macOS, ChemFox appears under Open With for ChemDraw files.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
