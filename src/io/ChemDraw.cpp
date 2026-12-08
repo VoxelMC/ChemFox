@@ -82,7 +82,7 @@ QString markup(const cdx::Text& t) {
     if (!t.bold) return t.text;
     QStringList lines = t.text.split('\n');
     for (auto& l : lines)
-        if (!l.trimmed().isEmpty()) l = "**" + l + "**";
+        if (!(l = l.trimmed()).isEmpty()) l = "**" + l + "**";
     return lines.join('\n');
 }
 

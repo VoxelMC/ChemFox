@@ -290,6 +290,48 @@ TEST_CASE("ChemDraw: the binary CDX drawing layer reads like CDXML") {
     CHECK_FALSE(io::cdx::parseDrawing("VjCD0100").has_value());
 }
 
+TEST_CASE("ChemDraw: a real ChemDraw 18 file (binary CDX, branching biosynthesis schemes)") {
+    if (!chem::canReadCdx()) SKIP("this RDKit was built without the ChemDraw CDX parser");
+    testApp();
+    Document d = load("mdrs.cdx");
+    // 15 structures. The enzyme labels (STR, SGD, MDR), which ChemDraw tried to read as atoms, are not structures.
+    CHECK(d.molecules.size() == 15);
+    for (const auto& m : d.molecules)
+        for (const auto& a : m.atoms) CHECK((a.label != "R" && a.isotope == 0));
+    // Every arrow drawn in the file, the labels ChemDraw placed above or below them as their text.
+    REQUIRE(d.arrows.size() == 11);
+    QStringList labels;
+    for (const auto& a : d.arrows) labels << a.above << a.below;
+    labels.removeAll(QString());
+    labels.sort();
+    CHECK(labels == QStringList{"**MDR**", "**MDR**", "**MDR**", "**MDR**", "**MDR**", "**SGD**", "**STR**", "**STR**"});
+    // Three schemes. In the first, strictosidine aglycone starts three reactions (to camptothecin, tabersonine and,
+    // with no product drawn, a box of text), so it is the reactant of each step that has a product.
+    REQUIRE(d.schemes.size() == 3);
+    CHECK(d.schemes[0].steps.size() == 4);
+    CHECK(d.schemes[1].steps.size() == 4);
+    CHECK(d.schemes[2].steps.size() == 1);
+    QHash<QString, int> asReactant;
+    for (const auto& st : d.schemes[0].steps)
+        for (const auto& id : st.reactants) ++asReactant[id];
+    QString aglycone;
+    for (const auto& m : d.molecules)
+        if (chem::smiles(m) == "C=C[C@H]1[C@H](O)OC=C(C(=O)OC)[C@H]1C[C@@H]1NCCc2c1[nH]c1ccccc21" && asReactant.value(m.id) > 0)
+            aglycone = m.id;
+    CHECK(asReactant.value(aglycone) == 2);
+    // Tryptamine + secologanin in the first step, left to right, so ChemFox's "+" falls between them.
+    const Step& first = d.schemes[0].steps[0];
+    REQUIRE(first.reactants.size() == 2);
+    CHECK(chem::smiles(*d.molecule(first.reactants[0])) == "NCCc1c[nH]c2ccccc12");
+    CHECK(d.molecule(first.reactants[0])->bounds().right() < d.molecule(first.reactants[1])->bounds().left());
+    // Captions, bold as drawn, with ChemDraw's line break and no stray spaces inside the markup.
+    QStringList texts;
+    for (const auto& t : d.texts) texts << t.text;
+    CHECK(texts.contains("**Ajmalicine**"));
+    CHECK(texts.contains("**Strictosidine**\n**Aglycone**"));
+    CHECK(texts.contains("Products of Medium-chain\nDehydrogenase/Reductases"));
+}
+
 TEST_CASE("ChemDraw: unreadable data reports an error") {
     QString err;
     CHECK_FALSE(io::chemDrawDocument("not a chemdraw file", &err).has_value());
