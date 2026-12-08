@@ -812,14 +812,17 @@ TEST_CASE("bond geometry: wedges and centred double bonds meet their neighbours 
         REQUIRE(sh.lines.size() == 1);
         const auto& line = sh.lines[0];
         const double scale = geom::len(line[1] - line[0]) / st.bondLength;
-        // The tip is the vertex farthest from the other bond; every other vertex sits on that bond's stroke.
+        // Two vertices make the narrow tip, a bond length away; every other vertex sits on the other bond's stroke,
+        // so the wide end lies flush along it.
         const auto& poly = sh.polygons[0];
-        auto tip = std::max_element(poly.begin(), poly.end(), [&](QPointF p1, QPointF p2) {
-            return distToLine(p1, line[0], line[1]) < distToLine(p2, line[0], line[1]);
-        });
-        CHECK(poly.size() > 3);
-        for (auto it = poly.begin(); it != poly.end(); ++it)
-            if (it != tip) CHECK(distToLine(*it, line[0], line[1]) <= (st.lineWidth / 2) * scale + 1e-3);
+        CHECK(poly.size() > 4);
+        int tip = 0;
+        for (const auto& q : poly) {
+            const double dist = distToLine(q, line[0], line[1]);
+            if (dist > st.bondLength * scale * 0.5) ++tip;
+            else CHECK(dist <= (st.lineWidth / 2) * scale + 1e-3);
+        }
+        CHECK(tip == 2);
     }
 
     SECTION("a centred C=O is symmetric on a slanted bond and meets both bonds at the carbon") {

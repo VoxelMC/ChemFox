@@ -407,9 +407,12 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
     if (b.order == 1 || inAromaticCircle) {
         switch (b.stereo) {
         case BondStereo::Wedge: {
-            const double hw = s_.boldWidth / 2;
+            // Filled, not outlined: an outline would push every edge out and round every corner, so the wide end
+            // couldn't sit flush with the bond it meets. The quarter line width an outline used to add is built in
+            // instead, which also gives the tip a little width.
+            const double hw = s_.boldWidth / 2 + w / 4, tw = w / 4;
             QPolygonF poly;
-            poly << a;
+            poly << a + n * tw;
             if (bLab || m.neighbors(b.b).size() < 2) {
                 poly << e + n * hw << e - n * hw;
             } else {
@@ -420,16 +423,17 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
                 const double maxReach = hw * 4 + w;
                 auto edge = [&](double side) {
                     const QPointF corner = e + n * (hw * side);
-                    const QPointF ed = corner - a;
+                    const QPointF tip = a + n * (tw * side);
+                    const QPointF ed = corner - tip;
                     QPointF v, q;
                     if (nearestOnSide(b.b, b.a, along, side, &v)) {
-                        if (lineIntersect(a, ed, e, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
+                        if (lineIntersect(tip, ed, e, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
                             return std::vector<QPointF>{q};
                     } else if (nearestOnSide(b.b, b.a, along, -side, &v)) {
                         QPointF mo = perp(v);
                         if (dot(mo, n) * side < 0) mo = -mo;
                         const QPointF f = e + mo * (w / 2);
-                        if (lineIntersect(a, ed, f, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
+                        if (lineIntersect(tip, ed, f, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
                             return std::vector<QPointF>{q, f};
                     }
                     return std::vector<QPointF>{corner};
@@ -439,8 +443,9 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
                 poly << e;
                 for (auto it = minus.rbegin(); it != minus.rend(); ++it) poly << *it;
             }
+            poly << a - n * tw;
             p.setBrush(color);
-            p.setPen(QPen(color, w * 0.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setPen(Qt::NoPen);
             p.drawPolygon(poly);
             return;
         }
