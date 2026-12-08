@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "app/HintBar.h"
 #include "version.h"
 
 #include "app/ReactionBuilder.h"
@@ -73,25 +74,36 @@ QString richFormula(const QString& f) {
     return out;
 }
 
-// A tool icon with its hover key in the bottom-right corner ("V", "⇧A"), on a small chip so it reads over
-// the drawing. An empty key gives the plain icon.
+// A tool icon with its hover key ("V", "⇧A") as a small keycap in the bottom-right corner. The icon is
+// shrunk towards the top-left and a clear gap is cut around the keycap, so the two never overlap.
+// An empty key gives the plain icon.
 QIcon keyBadge(const QIcon& base, QString key, const QColor& ink, const QColor& bg) {
     if (key.isEmpty()) return base;
     key.replace("Shift+", QString::fromUtf8("⇧"));
-    QPixmap pm = base.pixmap(48, 48);
+    QPixmap pm(48, 48);  // drawn at 2x
+    pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.drawPixmap(QRectF(0, 0, 38, 38), base.pixmap(48, 48), QRectF(0, 0, 48, 48));
+
     QFont f("Arial");
-    f.setPixelSize(key.size() > 1 ? 26 : 30);  // drawn at 2x: about 13-15 px on screen
+    f.setPixelSize(17);  // about 8-9 px on screen
     f.setBold(true);
     p.setFont(f);
-    QRectF r = QFontMetricsF(f).tightBoundingRect(key).adjusted(-4, -4, 4, 4);
-    r.moveBottomRight(QPointF(48, 48));
-    QColor chip = bg;
-    chip.setAlpha(230);
+    QFontMetricsF fm(f);
+    const double h = 20, w = std::max(h, fm.horizontalAdvance(key) + 8);
+    QRectF r(48 - w - 1, 48 - h - 1, w, h);
+    p.setCompositionMode(QPainter::CompositionMode_Clear);  // the gap between icon and keycap
     p.setPen(Qt::NoPen);
-    p.setBrush(chip);
-    p.drawRoundedRect(r, 4, 4);
+    p.setBrush(Qt::black);
+    p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 7, 7);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    QColor edge = ink;
+    edge.setAlphaF(0.55);
+    p.setBrush(bg);
+    p.setPen(QPen(edge, 2));
+    p.drawRoundedRect(r, 5, 5);
     p.setPen(ink);
     p.drawText(r, Qt::AlignCenter, key);
     return QIcon(pm);
@@ -164,7 +176,12 @@ MainWindow::MainWindow() {
         if (top->menu()) shortcuts_.addMenu(top->menu());
     shortcuts_.load();
 
-    connect(canvas_, &Canvas::status, this, [this](const QString& s) { statusBar()->showMessage(s); });
+    hints_ = new HintBar(this);
+    statusBar()->addWidget(hints_, 1);
+    connect(canvas_, &Canvas::status, this, [this](const QString& s) {
+        statusBar()->clearMessage();  // a "Saved …" message gives way to the next hint
+        hints_->setText(s);
+    });
     connect(canvas_, &Canvas::infoTargetChanged, this, &MainWindow::updateInfo);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateInfo);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::syncStyleUi);
@@ -208,7 +225,7 @@ MainWindow::MainWindow() {
     updateWarnings();
     syncStyleUi();
     canvas_->setFocus();
-    statusBar()->showMessage("Drag to select; pick Chain or Arrow on the toolbar to draw. Hover an atom or bond and type to change it.");
+    hints_->setText("Drag to select; pick Chain or Arrow on the toolbar to draw. Hover an atom or bond and type to change it.");
 }
 
 void MainWindow::buildMenus() {

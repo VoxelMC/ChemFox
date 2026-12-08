@@ -265,42 +265,47 @@ QString Canvas::hoverTargetName(const Hit& h) const {
     }
 }
 
+// Hover hints use a small markup that the status bar draws as keycaps and boxes (see HintBar):
+// "Title — keys: action · keys: action", where [k] is a key and {drag} a mouse action.
 void Canvas::updateStatus() {
     Hit h = hover();
     if (mapMode_) {
-        emit status("Mapping — drag from a reactant atom to a product atom to map them · drag an atom to empty "
-                    "space to unmap it · Esc or Ctrl+M: done");
+        emit status("Mapping — {drag} reactant atom to product atom: map them · {drag} atom to empty space: unmap it · "
+                    "[Esc] or [Ctrl]+[M]: done");
         return;
     }
-    QString more = hits_.size() > 1 ? QString("   ·   Tab: next of %1 overlapping").arg(hits_.size()) : QString();
+    QString more = hits_.size() > 1 ? QString(" · [Tab]: next of %1 overlapping").arg(hits_.size()) : QString();
     switch (h.kind) {
     case Hit::AtomHit: {
         const Atom* a = doc_.molecule(h.molId)->atom(h.id);
         QString what = a->label.isEmpty() ? a->el : a->label;
-        emit status(QString("Atom %1 — C N O S P F H, l b i: element · Enter: label · +/−: charge · 1 2 3: grow bond · "
-                            "Shift+3…8: ring · r: benzene · drag: new bond · Ctrl+Alt+drag (or drag once selected): move it%2").arg(what, more));
+        emit status(QString("Atom %1 — [C] [N] [O] [S] [P] [F] [H] [l] [b] [i]: element · [Enter]: label · [+] [−]: charge · "
+                            "[1] [2] [3]: grow bond · [Shift]+[3…8]: ring · [r]: benzene · {drag}: new bond · "
+                            "[Ctrl]+[Alt]+{drag}: move it (or drag once selected)%2").arg(what, more));
         break;
     }
     case Hit::BondHit:
-        emit status("Bond — 1 2 3: order · w h y: wedge/hash/wavy · f: flip · Shift+3…8: fuse ring · r: benzene · "
-                    "drag: move molecule" + more);
+        emit status("Bond — [1] [2] [3]: order · [w] [h] [y]: wedge / hash / wavy · [f]: flip · [Shift]+[3…8]: fuse ring · "
+                    "[r]: benzene · {drag}: move molecule" + more);
         break;
     case Hit::ArrowHit:
-        emit status("Arrow — Enter: conditions · k: arrow kind · drag ends to resize · bent arrows: drag a corner or leg to reshape, Ctrl+drag to move · right-click: more" + more);
+        emit status("Arrow — [Enter]: conditions · [k]: arrow kind · {drag} an end: resize · {drag} corner or leg: reshape bent arrow · "
+                    "[Ctrl]+{drag}: move · {right-click}: more" + more);
         break;
-    case Hit::TextHit: emit status("Text — Enter: edit" + more); break;
-    case Hit::PlusHit: emit status("Plus sign — Delete: remove it · right-click: more" + more); break;
+    case Hit::TextHit: emit status("Text — [Enter]: edit" + more); break;
+    case Hit::PlusHit: emit status("Plus sign — [Delete]: remove it · {right-click}: more" + more); break;
     case Hit::CurvedHit:
-        emit status("Mechanism arrow — drag the curve or its control handles to shape it · drag an end onto an atom or bond to "
-                    "attach it there · K: electron pair / single electron · F: flip side · right-click: Reset Shape and more" + more);
+        emit status("Mechanism arrow — {drag} curve or handles: shape it · {drag} an end onto an atom or bond: attach it · "
+                    "[K]: electron pair / single electron · [F]: flip side · {right-click}: reset shape and more" + more);
         break;
-    case Hit::NumberHit: emit status("Compound number — Enter: edit number or caption" + more); break;
+    case Hit::NumberHit: emit status("Compound number — [Enter]: edit number or caption" + more); break;
     default: {
-        static const char* drags[] = {"drag: select", "drag: draw a chain", "drag: draw an arrow",
-                                      "click corners, double-click or Enter to finish the bent arrow",
-                                      "click: add text", "drag from an atom or bond to where the electrons go"};
-        emit status(QString("Empty canvas — %1 · C N O…: atom · Shift+3…8: ring · r: benzene · a: arrow · t: text · "
-                            "drag from an atom: bond · Ctrl+drag: move · wheel: zoom · middle/Space drag: pan")
+        static const char* drags[] = {"{drag}: select", "{drag}: draw a chain", "{drag}: draw an arrow",
+                                      "{click}: add a corner · {double-click} or [Enter]: finish bent arrow",
+                                      "{click}: add text", "{drag} from an atom or bond: where the electrons go"};
+        emit status(QString("Empty canvas — %1 · [C] [N] [O] …: atom · [Shift]+[3…8]: ring · [r]: benzene · [a]: arrow · "
+                            "[t]: text · {drag} from an atom: bond · [Ctrl]+{drag}: move · {wheel}: zoom · "
+                            "{middle-drag} or [Space]+{drag}: pan")
                         .arg(drags[int(tool_)]));
     }
     }
@@ -789,7 +794,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
         rotateShown_ = ang;
         doc_ = dragOrig_;
         edits::transformAbout(doc_, rotateIds_, rotateCenter_, std::cos(ang), -std::sin(ang), std::sin(ang), std::cos(ang));
-        emit status(QString("Rotate %1°  (15° steps; hold Alt to turn freely)").arg(std::round(ang * 180 / M_PI)));
+        emit status(QString("Rotate %1° — 15° steps · hold [Alt]: turn freely").arg(std::round(ang * 180 / M_PI)));
         break;
     }
     case Drag::ArrowHead:
@@ -889,7 +894,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
                 stickyAtom_ = startId;
                 updateHover(pos);
                 update();
-                emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+                emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
                 break;
             }
             clickSelect((e->modifiers() & Qt::AltModifier) ? startId : pressHit_.molId);
@@ -948,7 +953,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
             if (selected_.contains(pressHit_.id) && !shift) {
                 stickyAtom_ = pressHit_.id;
                 updateHover(pos);
-                emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+                emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
             } else {
                 clickSelect(pressHit_.id);
             }
@@ -979,7 +984,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
                 curvedFrom_ = endFor(pressHit_, pressModel_);
                 curvedHalf_ = half;
                 curvedPending_ = true;
-                emit status("Mechanism arrow: now click (or press M over) where the electrons go · Esc cancels");
+                emit status("Mechanism arrow — {click} or [M]: where the electrons go · [Esc]: cancel");
             } else if (pressHit_.kind == Hit::CurvedHit) {
                 clickSelect(pressHit_.id);
             } else {
@@ -1055,7 +1060,7 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
         stickyAtom_ = h.id;
         updateHover(e->position());
         update();
-        emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+        emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
         break;
     case Hit::BondHit: selected_ = {h.molId}; update(); break;
     case Hit::ArrowHit: editArrow(h.id); break;
