@@ -48,6 +48,14 @@ QPointF clipToRect(QPointF from, QPointF to, const QRectF& r) {
     return from + d * std::clamp(t, 0.0, 1.0);
 }
 
+// Where the line through p (direction d) crosses the line through q (direction e); false when they're parallel.
+bool lineIntersect(QPointF p, QPointF d, QPointF q, QPointF e, QPointF* out) {
+    const double den = cross(d, e);
+    if (std::abs(den) < 1e-9) return false;
+    *out = p + d * (cross(q - p, e) / den);
+    return true;
+}
+
 // A circular arc (or, with sweep 0, a straight line) from p to q: centre c, radius r, starting at angle a0
 // (radians, y down) and turning through `sweep`.
 struct Arc {
@@ -365,6 +373,32 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
     QPointF dir = unit(pb - pa);
     QPointF n = perp(dir);
     const double w = s_.lineWidth * widthScale;
+    const bool aLab = la && la->visible, bLab = lb && lb->visible;
+
+    // Of the atom's other bonds on the given side of this one (sign of dot with n), the unit direction of the one
+    // closest in angle to this bond (`along` points from the atom into this bond). False if that side has none.
+    auto nearestOnSide = [&](const QString& at, const QString& other, QPointF along, double side, QPointF* out) {
+        const QPointF c = toPt(m.atom(at)->pos());
+        double best = -2;
+        for (const auto& id : m.neighbors(at)) {
+            if (id == other) continue;
+            const QPointF v = unit(toPt(m.atom(id)->pos()) - c);
+            if (dot(v, n) * side <= 1e-6) continue;
+            if (dot(v, along) > best) { best = dot(v, along); *out = v; }
+        }
+        return best > -2;
+    };
+    // The end, at a bare atom, of the line offset `o` from this bond: it runs on to meet the nearest other bond on its
+    // side, so the bonds join in a clean corner instead of leaving a gap or a spur. Stays put when there's no such bond
+    // or the two are too close to parallel for the corner to be short.
+    auto meetNeighbour = [&](const QString& at, const QString& other, QPointF along, double o, QPointF fallback) {
+        const QPointF c = toPt(m.atom(at)->pos());
+        QPointF v, q;
+        if (o != 0 && nearestOnSide(at, other, along, o, &v) && lineIntersect(fallback, along, c, v, &q) &&
+            len(q - c) <= std::abs(o) * 3)
+            return q;
+        return fallback;
+    };
 
     QPen pen(color, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     p.setPen(pen);
@@ -373,11 +407,45 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
     if (b.order == 1 || inAromaticCircle) {
         switch (b.stereo) {
         case BondStereo::Wedge: {
+            // Filled, not outlined: an outline would push every edge out and round every corner, so the wide end
+            // couldn't sit flush with the bond it meets. The quarter line width an outline used to add is built in
+            // instead, which also gives the tip a little width.
+            const double hw = s_.boldWidth / 2 + w / 4, tw = w / 4;
             QPolygonF poly;
-            double hw = s_.boldWidth / 2;
-            poly << a << e + n * hw << e - n * hw;
+            poly << a + n * tw;
+            if (bLab || m.neighbors(b.b).size() < 2) {
+                poly << e + n * hw << e - n * hw;
+            } else {
+                // The wide end meets the atom's other bonds. Each edge runs to the nearest bond on its own side; with
+                // none there (one other bond, say), it runs to the outer edge of the bond on the other side, making a
+                // mitred corner with it, like the joins of a polyline.
+                const QPointF along = -dir;
+                const double maxReach = hw * 4 + w;
+                auto edge = [&](double side) {
+                    const QPointF corner = e + n * (hw * side);
+                    const QPointF tip = a + n * (tw * side);
+                    const QPointF ed = corner - tip;
+                    QPointF v, q;
+                    if (nearestOnSide(b.b, b.a, along, side, &v)) {
+                        if (lineIntersect(tip, ed, e, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
+                            return std::vector<QPointF>{q};
+                    } else if (nearestOnSide(b.b, b.a, along, -side, &v)) {
+                        QPointF mo = perp(v);
+                        if (dot(mo, n) * side < 0) mo = -mo;
+                        const QPointF f = e + mo * (w / 2);
+                        if (lineIntersect(tip, ed, f, v, &q) && len(q - e) <= maxReach && dot(q - a, dir) > 0)
+                            return std::vector<QPointF>{q, f};
+                    }
+                    return std::vector<QPointF>{corner};
+                };
+                const auto plus = edge(1), minus = edge(-1);
+                for (const auto& q : plus) poly << q;
+                poly << e;
+                for (auto it = minus.rbegin(); it != minus.rend(); ++it) poly << *it;
+            }
+            poly << a - n * tw;
             p.setBrush(color);
-            p.setPen(QPen(color, w * 0.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setPen(Qt::NoPen);
             p.drawPolygon(poly);
             return;
         }
@@ -412,19 +480,34 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
         }
     }
 
+    // The lines of a triple or a centred double bond, at these offsets from the axis. At a label they all stop the
+    // same distance along the bond (clipped one by one to the label's box, they'd end ragged on a slanted bond); at a
+    // bare atom the outer ones meet its other bonds.
+    auto drawParallel = [&](std::initializer_list<double> offsets) {
+        const double L = len(pb - pa);
+        double ta = 0, tb = L;
+        for (double o : offsets) {
+            const QPointF a0 = pa + n * o, b0 = pb + n * o;
+            if (aLab) ta = std::max(ta, dot(clipA(a0, b0) - pa, dir));
+            if (bLab) tb = std::min(tb, dot(clipB(b0, a0) - pa, dir));
+        }
+        for (double o : offsets) {
+            QPointF s0 = pa + n * o + dir * ta, e0 = pa + n * o + dir * tb;
+            if (!aLab) s0 = meetNeighbour(b.a, b.b, dir, o, s0);
+            if (!bLab) e0 = meetNeighbour(b.b, b.a, -dir, o, e0);
+            p.drawLine(s0, e0);
+        }
+    };
+
     const double sp = s_.spacingPt();
     if (b.order == 3) {
-        p.drawLine(a, e);
-        p.drawLine(clipA(pa + n * sp, pb + n * sp), clipB(pb + n * sp, pa + n * sp));
-        p.drawLine(clipA(pa - n * sp, pb - n * sp), clipB(pb - n * sp, pa - n * sp));
+        drawParallel({-sp, 0.0, sp});
         return;
     }
 
     int side = doubleBondSide(m, b);
     if (side == 0) {
-        QPointF o = n * (sp / 2);
-        p.drawLine(clipA(pa + o, pb + o), clipB(pb + o, pa + o));
-        p.drawLine(clipA(pa - o, pb - o), clipB(pb - o, pa - o));
+        drawParallel({-sp / 2, sp / 2});
         return;
     }
     p.drawLine(a, e);
@@ -432,7 +515,6 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
     QPointF s1 = pa + o, s2 = pb + o;
     // Shorten the inner line at unlabelled ends; labelled ends clip to the label.
     double trim = sp * 0.9;
-    bool aLab = la && la->visible, bLab = lb && lb->visible;
     QPointF i1 = aLab ? clipA(s1, s2) : (m.neighbors(b.a).size() > 1 ? s1 + dir * trim : s1);
     QPointF i2 = bLab ? clipB(s2, s1) : (m.neighbors(b.b).size() > 1 ? s2 - dir * trim : s2);
     p.drawLine(i1, i2);

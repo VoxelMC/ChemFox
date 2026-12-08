@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include "io/Native.h"
 #include "render/Layout.h"
 #include "style/Style.h"
@@ -28,6 +29,30 @@ Molecule fromSmiles(const char* s) {
     auto m = chem::fromSmiles(s);
     REQUIRE(m.has_value());
     return *m;
+}
+
+// The polygons and polylines an SVG export draws, as point lists in the SVG's own units.
+struct SvgShapes {
+    std::vector<std::vector<QPointF>> polygons, lines;
+};
+SvgShapes svgShapes(const QByteArray& svg) {
+    SvgShapes out;
+    static const QRegularExpression re(R"re(<(polygon|polyline)[^>]*points="([^"]*)")re");
+    for (auto it = re.globalMatch(QString::fromUtf8(svg)); it.hasNext();) {
+        auto mt = it.next();
+        std::vector<QPointF> pts;
+        for (const auto& xy : mt.captured(2).split(' ', Qt::SkipEmptyParts)) {
+            const auto c = xy.split(',');
+            if (c.size() == 2) pts.emplace_back(c[0].toDouble(), c[1].toDouble());
+        }
+        (mt.captured(1) == "polygon" ? out.polygons : out.lines).push_back(pts);
+    }
+    return out;
+}
+
+// Distance from p to the infinite line through a and b.
+double distToLine(QPointF p, QPointF a, QPointF b) {
+    return std::abs(geom::cross(b - a, p - a)) / geom::len(b - a);
 }
 
 }  // namespace
@@ -765,4 +790,74 @@ TEST_CASE("labels: charges keep clear of bonds; group labels colour only their e
     CHECK(L3.restColor == st.textColor);
     CHECK(L3.color != st.textColor);
     CHECK(L3.anchorRight - L3.anchorLeft < r.runsWidth({{"OMe"}}, r.labelFont()) * 0.6);
+}
+
+TEST_CASE("bond geometry: wedges and centred double bonds meet their neighbours cleanly") {
+    testApp();
+    Style st = styles::resolveNamed("default");
+    Renderer r(st);
+    const QPointF up(std::cos(-M_PI / 3), std::sin(-M_PI / 3));  // 120 degrees from the wedge
+
+    SECTION("a wedge's wide end lies along the next bond, not square across its own") {
+        Molecule m = fromSmiles("CCC");
+        m.atoms[0].setPos({0, 0});
+        m.atoms[1].setPos({1, 0});
+        m.atoms[2].setPos(QPointF(1, 0) + up);
+        for (auto& b : m.bonds)
+            if (b.has(m.atoms[0].id)) { b.a = m.atoms[0].id; b.b = m.atoms[1].id; b.stereo = BondStereo::Wedge; }
+        Document d;
+        edits::insertMolecules(d, {m}, {0, 0});
+        const SvgShapes sh = svgShapes(io::svgBytes(d, r, ChemOverlay{}));
+        REQUIRE(sh.polygons.size() == 1);
+        REQUIRE(sh.lines.size() == 1);
+        const auto& line = sh.lines[0];
+        const double scale = geom::len(line[1] - line[0]) / st.bondLength;
+        // Two vertices make the narrow tip, a bond length away; every other vertex sits on the other bond's stroke,
+        // so the wide end lies flush along it.
+        const auto& poly = sh.polygons[0];
+        CHECK(poly.size() > 4);
+        int tip = 0;
+        for (const auto& q : poly) {
+            const double dist = distToLine(q, line[0], line[1]);
+            if (dist > st.bondLength * scale * 0.5) ++tip;
+            else CHECK(dist <= (st.lineWidth / 2) * scale + 1e-3);
+        }
+        CHECK(tip == 2);
+    }
+
+    SECTION("a centred C=O is symmetric on a slanted bond and meets both bonds at the carbon") {
+        Molecule m = fromSmiles("CC(C)=O");  // atoms: C, C, C, O
+        const QPointF c(0, 0);
+        m.atoms[1].setPos(c);
+        m.atoms[3].setPos(c + QPointF(std::cos(-M_PI / 6), std::sin(-M_PI / 6)));
+        m.atoms[0].setPos(c + QPointF(std::cos(7 * M_PI / 6), std::sin(7 * M_PI / 6)));
+        m.atoms[2].setPos(c + QPointF(0, 1));
+        Document d;
+        edits::insertMolecules(d, {m}, {0, 0});
+        const SvgShapes sh = svgShapes(io::svgBytes(d, r, ChemOverlay{}));
+        REQUIRE(sh.lines.size() == 4);
+        // The two methyl bonds are the full bond length; the C=O lines are the two parallel to each other.
+        std::vector<std::vector<QPointF>> methyl, carbonyl;
+        const QPointF dirO = geom::unit(QPointF(std::cos(-M_PI / 6), std::sin(-M_PI / 6)));
+        for (const auto& l : sh.lines)
+            (std::abs(geom::cross(geom::unit(l[1] - l[0]), dirO)) < 1e-3 ? carbonyl : methyl).push_back(l);
+        REQUIRE(carbonyl.size() == 2);
+        REQUIRE(methyl.size() == 2);
+        auto alongEnd = [&](const std::vector<QPointF>& l) {
+            return std::max(geom::dot(l[0], dirO), geom::dot(l[1], dirO));
+        };
+        auto alongStart = [&](const std::vector<QPointF>& l) {
+            return std::min(geom::dot(l[0], dirO), geom::dot(l[1], dirO));
+        };
+        CHECK(alongEnd(carbonyl[0]) == Approx(alongEnd(carbonyl[1])).margin(1e-3));
+        // At the carbon each line ends on one of the methyl bonds.
+        for (const auto& l : carbonyl) {
+            const QPointF start = geom::dot(l[0], dirO) < geom::dot(l[1], dirO) ? l[0] : l[1];
+            double nearest = 1e9;
+            for (const auto& mb : methyl) nearest = std::min(nearest, distToLine(start, mb[0], mb[1]));
+            CHECK(nearest < 1e-3);
+        }
+        // The methyls sit symmetrically about the C=O, so the two lines start level too.
+        CHECK(alongStart(carbonyl[0]) == Approx(alongStart(carbonyl[1])).margin(1e-3));
+    }
 }

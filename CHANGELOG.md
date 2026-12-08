@@ -14,6 +14,11 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
+### Fixed
+- Bonds join cleanly (#24). The wide end of a wedge runs into the next bond with a sharp corner instead of ending
+  square with a gap on one side and a spur on the other. A centred double bond such as C=O is symmetric on a slanted
+  bond (its lines used to end ragged against the label), and at a bare carbon its lines meet the neighbouring bonds.
+  Triple bonds end evenly at labels too.
 
 ## [0.3.1] - 2026-11-26
 
