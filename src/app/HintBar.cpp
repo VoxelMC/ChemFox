@@ -81,6 +81,13 @@ Style makeStyle(const QWidget* w) {
     return st;
 }
 
+// Draws text with its capitals centred on cy: centring the font's whole height leaves the empty descent
+// below the glyphs, so labels sit high (more so with macOS fonts).
+void drawCentred(QPainter* p, const QFont& f, double x, double cy, const QString& s) {
+    p->setFont(f);
+    p->drawText(QPointF(x, cy + QFontMetricsF(f).capHeight() / 2), s);
+}
+
 constexpr double kChipPadX = 7, kChipGap = 6, kPieceGap = 3.5, kActionGap = 6, kKeyPadX = 5;
 
 // Width of one piece; when p is given it is also drawn there, vertically centred on cy.
@@ -91,16 +98,15 @@ double piece(QPainter* p, const Style& st, const HintBar::Piece& pc, double x, d
         QFontMetricsF fm(st.keyFont);
         const double w = std::max(keyH, fm.horizontalAdvance(label) + 2 * kKeyPadX);
         if (p) {
-            QRectF r(x, cy - keyH / 2 - 1, w, keyH);
+            QRectF r(x, cy - keyH / 2, w, keyH);  // the face is centred; its lower edge hangs below
             p->setPen(Qt::NoPen);
             p->setBrush(st.keyShadow);
             p->drawRoundedRect(r.translated(0, 1.5), 3.5, 3.5);  // the keycap's lower edge
             p->setBrush(st.keyBg);
             p->setPen(QPen(st.keyBorder, 1));
             p->drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 3.5, 3.5);
-            p->setFont(st.keyFont);
             p->setPen(st.text);
-            p->drawText(r, Qt::AlignCenter, label);
+            drawCentred(p, st.keyFont, r.center().x() - fm.horizontalAdvance(label) / 2, cy, label);
         }
         return w;
     }
@@ -136,9 +142,8 @@ double piece(QPainter* p, const Style& st, const HintBar::Piece& pc, double x, d
             } else {
                 p->drawLine(QPointF(body.center().x(), body.top()), QPointF(body.center().x(), split));
             }
-            p->setFont(st.mutedFont);
             p->setPen(st.muted);
-            p->drawText(QRectF(x + mw + 4, cy - mh, w, 2 * mh), Qt::AlignLeft | Qt::AlignVCenter, name);
+            drawCentred(p, st.mutedFont, x + mw + 4, cy, name);
         }
         return w;
     }
@@ -149,9 +154,8 @@ double piece(QPainter* p, const Style& st, const HintBar::Piece& pc, double x, d
         QFontMetricsF fm(f);
         const double w = fm.horizontalAdvance(pc.text);
         if (p) {
-            p->setFont(f);
             p->setPen(pc.kind == HintBar::Piece::Action ? st.text : st.muted);
-            p->drawText(QRectF(x, cy - keyH, w + 1, 2 * keyH), Qt::AlignLeft | Qt::AlignVCenter, pc.text);
+            drawCentred(p, f, x, cy, pc.text);
         }
         return w;
     }
@@ -171,7 +175,7 @@ double chip(QPainter* p, const Style& st, const HintBar::Chip& c, double x, doub
     }
     w += kChipPadX;
     if (p) {
-        const double h = keyH + 6;
+        const double h = keyH + 8;
         p->setPen(QPen(st.chipBorder, 1));
         p->setBrush(st.chipBg);
         p->drawRoundedRect(QRectF(x + 0.5, cy - h / 2 + 0.5, w - 1, h - 1), 6, 6);
@@ -236,7 +240,7 @@ void HintBar::setText(const QString& text) {
 
 QSize HintBar::sizeHint() const {
     const Style st = makeStyle(this);
-    return QSize(200, int(keyHeight(st)) + 10);
+    return QSize(200, int(keyHeight(st)) + 12);
 }
 
 QSize HintBar::minimumSizeHint() const { return QSize(0, sizeHint().height()); }
@@ -263,10 +267,9 @@ void HintBar::paintEvent(QPaintEvent*) {
     }
     if (!hint_.title.isEmpty()) {
         QFontMetricsF fm(st.bold);
-        p.setFont(st.bold);
         p.setPen(st.text);
         const double w = fm.horizontalAdvance(hint_.title);
-        p.drawText(QRectF(x, 0, w + 1, height()), Qt::AlignLeft | Qt::AlignVCenter, hint_.title);
+        drawCentred(&p, st.bold, x, cy, hint_.title);
         x += w + 10;
     }
     const QString more = QString::fromUtf8("…");
