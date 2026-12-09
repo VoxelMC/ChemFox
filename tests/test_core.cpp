@@ -536,62 +536,103 @@ TEST_CASE("arrange scheme keeps arrow directions and converging branches") {
     if (!dir.isEmpty()) io::renderImage(d, r, ov, 110).save(dir + "/arranged_report.png");
 }
 
-TEST_CASE("orthogonal arrange rounds every arrow to horizontal or vertical") {
+TEST_CASE("orthogonal arrange puts a scheme on a grid with direct, equal arrows") {
     testApp();
-    // A diagonal step (m1 -> m2, about 35 degrees) and a horizontal one (m2 -> m3).
+    // Four steps drawn loosely: one at about 35 degrees, one that doubles back, and text of very
+    // different lengths, so nothing about the drawing is already square or evenly spaced.
     const char* figure = R"({"format":"chemdoc","version":1,"style":"acs","objects":[
       {"id":"m1","type":"molecule","smiles":"CCO","x":0,"y":0},
       {"id":"m2","type":"molecule","smiles":"CCCN","x":12,"y":8},
       {"id":"m3","type":"molecule","smiles":"CCCC(=O)O","x":26,"y":8},
-      {"id":"r1","type":"arrow","x1":4,"y1":1,"x2":9,"y2":4.5,"above":"NaOH"},
-      {"id":"r2","type":"arrow","x1":18,"y1":8,"x2":22,"y2":8,"above":"H2O"}]})";
+      {"id":"m4","type":"molecule","smiles":"c1ccccc1C(=O)OCC","x":26,"y":20},
+      {"id":"r1","type":"arrow","x1":4,"y1":1,"x2":9,"y2":4.5,"above":"NaOH","below":"reflux, 12 h, then a long note"},
+      {"id":"r2","type":"arrow","x1":18,"y1":8,"x2":22,"y2":8,"above":"H2O"},
+      {"id":"r3","type":"arrow","x1":28,"y1":12,"x2":28,"y2":17,"above":"PCC"}]})";
     auto loaded = io::fromJson(QByteArray(figure));
     REQUIRE(loaded);
     Style style = styles::resolveNamed(loaded->styleName);
     Renderer r(style);
     ChemOverlay ov;
-    auto fill = [&](Document& d) {
+    auto prepare = [&](Document& d) {
         for (auto& m : d.molecules) {
             auto an = chem::analyze(m);
             for (auto it = an.implicitH.begin(); it != an.implicitH.end(); ++it) ov.implicitH[it.key()] = it.value();
         }
+        edits::buildScheme(d);
     };
     auto dirOf = [](const Document& d, const QString& id) {
         const Arrow* a = d.arrow(id);
         return geom::unit(a->head() - a->tail());
     };
 
-    // As it stands, the diagonal is tidied to the nearest 45 degrees and stays diagonal.
+    // As it stands, the diagonal step is tidied to the nearest 45 degrees and stays diagonal.
     Document diag = *loaded;
-    fill(diag);
-    edits::buildScheme(diag);
+    prepare(diag);
     layout::layoutSchemes(diag, r, ov);
     QPointF d1 = dirOf(diag, "r1");
     CHECK(std::abs(d1.x()) > 0.5);
     CHECK(std::abs(d1.y()) > 0.5);
 
-    // Orthogonal: every arrow runs across or down the page.
     Document grid = *loaded;
-    fill(grid);
-    edits::buildScheme(grid);
+    prepare(grid);
     layout::layoutSchemes(grid, r, ov, nullptr, true);
-    for (const auto& a : grid.arrows) {
-        INFO(a.id.toStdString());
-        QPointF v = dirOf(grid, a.id);
-        CHECK((std::abs(v.x()) < 1e-6 || std::abs(v.y()) < 1e-6));
-        CHECK(a.via.empty());
-    }
-    // The steps still read the right way round, and the structures line up with their arrow.
     REQUIRE(grid.schemes.size() == 1);
+
+    // Every leg of every arrow runs across or down the page, corners included.
+    for (const auto& a : grid.arrows) {
+        const auto path = a.path();
+        for (size_t i = 1; i < path.size(); ++i) {
+            QPointF v = path[i] - path[i - 1];
+            INFO(a.id.toStdString() << " leg " << i);
+            CHECK((std::abs(v.x()) < 1e-6 || std::abs(v.y()) < 1e-6));
+        }
+    }
+
+    // Arrows along an axis all come out the same length, whatever their text.
+    std::map<bool, double> length;
     for (const auto& st : grid.schemes[0].steps) {
         const Arrow* a = grid.arrow(st.arrow);
-        QPointF dir = dirOf(grid, st.arrow);
+        REQUIRE(a);
+        if (!a->via.empty()) continue;  // a step carrying the scheme to another row spans more
+        const bool horizontal = std::abs(a->x2 - a->x1) > std::abs(a->y2 - a->y1);
+        const double len = geom::len(a->head() - a->tail());
         INFO(st.arrow.toStdString());
-        REQUIRE(st.reactants.size() == 1);
-        REQUIRE(st.products.size() == 1);
-        CHECK(geom::dot(grid.molecule(st.products[0])->center() - a->head(), dir) > 0);
-        CHECK(geom::dot(grid.molecule(st.reactants[0])->center() - a->tail(), dir) < 0);
+        if (length.count(horizontal)) CHECK(len == Catch::Approx(length[horizontal]).epsilon(0.001));
+        else length[horizontal] = len;
     }
+    CHECK(length.size() == 2);  // the scheme has both a horizontal and a vertical step
+
+    // Each step's structures sit on their arrow's own centre line, which is what makes it direct.
+    for (const auto& st : grid.schemes[0].steps) {
+        const Arrow* a = grid.arrow(st.arrow);
+        if (!a->via.empty()) continue;
+        const bool horizontal = std::abs(a->x2 - a->x1) > std::abs(a->y2 - a->y1);
+        QPointF dir = dirOf(grid, st.arrow);
+        for (const auto& list : {st.reactants, st.products}) {
+            for (const auto& id : list) {
+                const Molecule* m = grid.molecule(id);
+                REQUIRE(m);
+                QRectF mr = r.moleculeRect(*m, ov) ;
+                INFO(st.arrow.toStdString() << " / " << id.toStdString());
+                if (horizontal) CHECK(mr.center().y() / style.bondLength == Catch::Approx(a->y1).epsilon(0.02));
+                else CHECK(mr.center().x() / style.bondLength == Catch::Approx(a->x1).epsilon(0.02));
+            }
+        }
+        // Products ahead of the arrow, reactants behind it.
+        for (const auto& id : st.products)
+            CHECK(geom::dot(grid.molecule(id)->center() - a->head(), dir) > 0);
+        for (const auto& id : st.reactants)
+            CHECK(geom::dot(grid.molecule(id)->center() - a->tail(), dir) < 0);
+    }
+
+    // Nothing lands on anything else.
+    for (size_t i = 0; i < grid.molecules.size(); ++i)
+        for (size_t j = i + 1; j < grid.molecules.size(); ++j) {
+            QRectF a = r.moleculeRect(grid.molecules[i], ov) | r.numberRect(grid.molecules[i], ov);
+            QRectF b = r.moleculeRect(grid.molecules[j], ov) | r.numberRect(grid.molecules[j], ov);
+            INFO(grid.molecules[i].id.toStdString() + " / " + grid.molecules[j].id.toStdString());
+            CHECK_FALSE(a.intersects(b));
+        }
 }
 
 TEST_CASE("text distances from arrows and structures are style settings") {

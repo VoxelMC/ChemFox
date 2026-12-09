@@ -19,10 +19,13 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
   chemistry come in as text. Colours, fonts, boxes, brackets and other shapes are not read, and electron-pushing
   arrows aren't attached to their atoms. A ChemDraw file opens as a new untitled drawing, so saving never writes over
   it. On macOS, ChemFox appears under Open With for ChemDraw files.
-- Arrange Scheme can hold every arrow to horizontal or vertical, so a scheme comes out on a grid with no diagonal
-  arrows: Reaction → Orthogonal Arrows, or Preferences → Canvas. It rounds each arrow to the nearest quarter turn
-  instead of the nearest eighth, and the structures follow their arrows into line. `--export --arrange` takes a
-  matching `--orthogonal`.
+- Arrange Scheme can lay a scheme out on a grid, with no diagonal arrows: Reaction → Orthogonal Arrows, or
+  Preferences → Canvas. Each step's structures take a cell of a lattice and each arrow runs from one cell's edge to
+  the next, so every arrow across the page is the same length, every arrow down it likewise, and each one meets its
+  structures on the row's or column's own centre line — however long its reagents and conditions are. A step that
+  carries the scheme on to another row leaves its row, crosses the gap between the rows and comes back in, with
+  square corners. Captions, loose structures and hand-drawn connectors travel with the structure they were drawn
+  beside. `--export --arrange` takes a matching `--orthogonal`.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
