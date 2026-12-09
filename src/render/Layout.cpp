@@ -78,9 +78,11 @@ void placeGroup(Ctx& c, const QStringList& ids, bool horizontal, QPointF dir, QP
 
 }  // namespace
 
-void layoutSchemes(Document& d, const Renderer& r, const ChemOverlay& ov, const QSet<QString>* only) {
+void layoutSchemes(Document& d, const Renderer& r, const ChemOverlay& ov, const QSet<QString>* only, bool orthogonal) {
     const Style& s = r.style();
     const double bl = s.bondLength;
+    // How far arrow directions are rounded: eighths of a turn normally, quarters for a strict grid.
+    const double angleStep = orthogonal ? M_PI / 2 : M_PI / 4;
     Ctx c{d, r, ov, s, r.runsWidth({{"+"}}, FontSpec{s.font, s.fontSize * 1.3})};
     const double gap = s.schemeSpacing;
 
@@ -100,7 +102,7 @@ void layoutSchemes(Document& d, const Renderer& r, const ChemOverlay& ov, const 
         for (const auto& st : scheme.steps) {
             if (const Arrow* a = d.arrow(st.arrow)) {
                 QPointF v = a->head() - a->tail();
-                linear &= std::abs(snapAngle(std::atan2(v.y(), v.x()), M_PI / 4)) < 1e-6;
+                linear &= std::abs(snapAngle(std::atan2(v.y(), v.x()), angleStep)) < 1e-6;
             }
         }
         auto rowBottom = [&] {
@@ -146,9 +148,9 @@ void layoutSchemes(Document& d, const Renderer& r, const ChemOverlay& ov, const 
             for (const auto& id : st.reactants) if (d.molecule(id)) R << id;
             for (const auto& id : st.products) if (d.molecule(id)) P << id;
 
-            // Keep the arrow's direction, tidied to the nearest 45°.
+            // Keep the arrow's direction, tidied to the nearest 45° (or 90° for a strict grid).
             QPointF v = a->head() - a->tail();
-            double ang = snapAngle(std::atan2(v.y(), v.x()), M_PI / 4);
+            double ang = snapAngle(std::atan2(v.y(), v.x()), angleStep);
             QPointF dir(std::cos(ang), std::sin(ang));
             if (std::abs(dir.x()) < 1e-9) dir.setX(0);
             if (std::abs(dir.y()) < 1e-9) dir.setY(0);

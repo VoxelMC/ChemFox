@@ -133,6 +133,9 @@ public:
     // A dot grid (screen only, never exported); with snapping on, dragged objects land on it.
     // `size` is the grid spacing in bond lengths.
     void setGrid(bool show, bool snap, double size);
+    // Arrange Scheme keeps arrows horizontal or vertical (no diagonals).
+    void setOrthogonalArrange(bool on) { orthogonalArrange_ = on; }
+    bool orthogonalArrange() const { return orthogonalArrange_; }
     bool showsGrid() const { return showGrid_; }
     bool snapsToGrid() const { return snapGrid_; }
     double gridSize() const { return gridSize_; }
@@ -243,7 +246,8 @@ private:
     QString stickyAtom_;
     int groupsGen_ = -1;
     bool steerToMouse_ = true;
-    bool wheelPans_ = false;  // labels::groupsGeneration() the chemistry caches were built with
+    bool wheelPans_ = false;
+    bool orthogonalArrange_ = false;  // labels::groupsGeneration() the chemistry caches were built with
     QPointF lastMouse_;
     bool mouseInside_ = false;
     std::vector<Hit> hits_;

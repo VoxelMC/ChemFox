@@ -536,6 +536,64 @@ TEST_CASE("arrange scheme keeps arrow directions and converging branches") {
     if (!dir.isEmpty()) io::renderImage(d, r, ov, 110).save(dir + "/arranged_report.png");
 }
 
+TEST_CASE("orthogonal arrange rounds every arrow to horizontal or vertical") {
+    testApp();
+    // A diagonal step (m1 -> m2, about 35 degrees) and a horizontal one (m2 -> m3).
+    const char* figure = R"({"format":"chemdoc","version":1,"style":"acs","objects":[
+      {"id":"m1","type":"molecule","smiles":"CCO","x":0,"y":0},
+      {"id":"m2","type":"molecule","smiles":"CCCN","x":12,"y":8},
+      {"id":"m3","type":"molecule","smiles":"CCCC(=O)O","x":26,"y":8},
+      {"id":"r1","type":"arrow","x1":4,"y1":1,"x2":9,"y2":4.5,"above":"NaOH"},
+      {"id":"r2","type":"arrow","x1":18,"y1":8,"x2":22,"y2":8,"above":"H2O"}]})";
+    auto loaded = io::fromJson(QByteArray(figure));
+    REQUIRE(loaded);
+    Style style = styles::resolveNamed(loaded->styleName);
+    Renderer r(style);
+    ChemOverlay ov;
+    auto fill = [&](Document& d) {
+        for (auto& m : d.molecules) {
+            auto an = chem::analyze(m);
+            for (auto it = an.implicitH.begin(); it != an.implicitH.end(); ++it) ov.implicitH[it.key()] = it.value();
+        }
+    };
+    auto dirOf = [](const Document& d, const QString& id) {
+        const Arrow* a = d.arrow(id);
+        return geom::unit(a->head() - a->tail());
+    };
+
+    // As it stands, the diagonal is tidied to the nearest 45 degrees and stays diagonal.
+    Document diag = *loaded;
+    fill(diag);
+    edits::buildScheme(diag);
+    layout::layoutSchemes(diag, r, ov);
+    QPointF d1 = dirOf(diag, "r1");
+    CHECK(std::abs(d1.x()) > 0.5);
+    CHECK(std::abs(d1.y()) > 0.5);
+
+    // Orthogonal: every arrow runs across or down the page.
+    Document grid = *loaded;
+    fill(grid);
+    edits::buildScheme(grid);
+    layout::layoutSchemes(grid, r, ov, nullptr, true);
+    for (const auto& a : grid.arrows) {
+        INFO(a.id.toStdString());
+        QPointF v = dirOf(grid, a.id);
+        CHECK((std::abs(v.x()) < 1e-6 || std::abs(v.y()) < 1e-6));
+        CHECK(a.via.empty());
+    }
+    // The steps still read the right way round, and the structures line up with their arrow.
+    REQUIRE(grid.schemes.size() == 1);
+    for (const auto& st : grid.schemes[0].steps) {
+        const Arrow* a = grid.arrow(st.arrow);
+        QPointF dir = dirOf(grid, st.arrow);
+        INFO(st.arrow.toStdString());
+        REQUIRE(st.reactants.size() == 1);
+        REQUIRE(st.products.size() == 1);
+        CHECK(geom::dot(grid.molecule(st.products[0])->center() - a->head(), dir) > 0);
+        CHECK(geom::dot(grid.molecule(st.reactants[0])->center() - a->tail(), dir) < 0);
+    }
+}
+
 TEST_CASE("text distances from arrows and structures are style settings") {
     testApp();
     Style s = styles::resolve("style \"t\" based on default\n  arrows\n    text gap: 10 pt\n  numbers\n    gap: 20 pt\n");

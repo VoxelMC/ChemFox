@@ -61,7 +61,7 @@ void Canvas::setDocument(const Document& d) {
         if (!doc_.arrows.empty()) {
             if (doc_.schemes.empty()) edits::buildScheme(doc_);
             else edits::renumber(doc_);
-            layout::layoutSchemes(doc_, renderer_, overlay_);
+            layout::layoutSchemes(doc_, renderer_, overlay_, nullptr, orthogonalArrange_);
         }
     }
     documentReplaced();
@@ -1667,9 +1667,10 @@ void Canvas::arrangeScheme() {
     }
     edit(only.isEmpty() ? "Arrange scheme" : "Arrange selection", [&](Document& d) {
         edits::buildScheme(d);
-        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only);
+        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only, orthogonalArrange_);
     });
     if (!only.isEmpty()) emit status("Arranged the selected part; everything else was left where it was.");
+    else if (orthogonalArrange_) emit status("Arranged on a grid: every arrow runs across or down the page.");
 }
 
 std::vector<Step> Canvas::inferredSteps() const {
@@ -2954,7 +2955,7 @@ ReactionResult Canvas::applyReaction(const ReactionSpec& spec, const QString& ar
                 ov.aromaticRings[id] = an.aromaticRings;
             }
         edits::renumber(d);
-        layout::layoutSchemes(d, renderer_, ov);
+        layout::layoutSchemes(d, renderer_, ov, nullptr, orthogonalArrange_);
     }, mergeKey);
     return res;
 }
