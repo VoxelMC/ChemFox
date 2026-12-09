@@ -21,6 +21,7 @@ class QTextBrowser;
 namespace cd {
 
 class Canvas;
+class HintBar;
 struct Warning;
 
 class MainWindow : public QMainWindow {
@@ -66,6 +67,7 @@ private:
     const Warning* currentWarning() const;
 
     Canvas* canvas_;
+    HintBar* hints_ = nullptr;
     QString path_;
     QTextBrowser* info_;
     QTreeWidget* warnTree_;
