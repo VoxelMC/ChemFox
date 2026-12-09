@@ -10,6 +10,8 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
 - ChemDraw import (#6): File → Open and File → Import Structure read binary `.cdx` and XML `.cdxml` files, keeping
   the drawing's layout. Structures come in with ChemDraw's wedges and hashes, charges and atom maps; reaction arrows
@@ -22,7 +24,12 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
+
 ### Changed
+- The hints in the status bar now read as keycaps in rounded boxes, one box per action, with a bold title in front:
+  keys appear as the keys themselves (⇧ Shift, ↵ Enter, ⇥ Tab) and mouse actions as a small mouse with the button in
+  use highlighted. A hint too long for the window ends in "…" and the whole of it is in the tooltip. The key badges on
+  the toolbar are smaller and no longer sit over the tool icons (#30).
 - Built against RDKit 2026.09.3 (was 2024.03.6), which brings Revvity's ChemDraw parser.
 
 ### Fixed
