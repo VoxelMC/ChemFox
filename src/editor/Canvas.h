@@ -90,6 +90,11 @@ public:
     void numberCompounds();
     // Inserted at `at` (model units) when given, else at the cursor or the view centre.
     void insertMolecules(const std::vector<Molecule>& mols, std::optional<QPointF> at = std::nullopt);
+    // Add a copy of `src` (fresh ids) centred on `at`, as one undo step, and select it. Reaction schemes
+    // come along only with `withSchemes`.
+    void insertDocument(const Document& src, QPointF at, const QString& undoText, bool withSchemes = false);
+    void insertDocument(const Document& src, bool withSchemes = true) { insertDocument(src, defaultInsertPoint(), "Import", withSchemes); }
+    QPointF defaultInsertPoint() const;
     void insertSmiles(const QString& smiles, std::optional<QPointF> at = std::nullopt);
     void selectAll();
     void deleteSelection();

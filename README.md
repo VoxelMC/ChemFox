@@ -48,7 +48,7 @@ The test builds aren't code-signed yet, so the first launch needs one extra clic
   numbers, direction-aware layout that can tidy just a selection.
 - Reaction Builder: reactions from SMILES/SMARTS rows, automatic atom mapping, broken/formed bonds coloured,
   mapping fixable by dragging; align products to reactants.
-- Formula, mass, SMILES, InChI; import MOL/SDF/SMILES/InChI; export SVG (reopenable), PDF, PNG, EMF, MOL.
+- Formula, mass, SMILES, InChI; import MOL/SDF/SMILES/InChI and ChemDraw (CDX, CDXML); export SVG (reopenable), PDF, PNG, EMF, MOL.
 - Styles (ACS, slides, poster, dark…) editable in a panel; warnings you can silence per item or per document.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.

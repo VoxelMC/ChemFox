@@ -12,6 +12,7 @@
 #include "core/model/Labels.h"
 #include "editor/Canvas.h"
 #include "editor/Templates.h"
+#include "io/ChemDraw.h"
 #include "io/Emf.h"
 #include "io/Export.h"
 #include "io/Native.h"
@@ -779,6 +780,21 @@ bool MainWindow::reopenLastFile() {
 bool MainWindow::openPath(const QString& path) {
     QString lower = path.toLower();
     QString err;
+    if (io::isChemDrawPath(path)) {
+        // Opened as a new, untitled ChemFox drawing: saving never writes back over the ChemDraw file.
+        auto d = io::loadChemDraw(path, &err);
+        if (!d) {
+            QMessageBox::warning(this, "Open", "Could not read " + QFileInfo(path).fileName() + ":\n" + err);
+            return false;
+        }
+        canvas_->setDocument(*d);
+        canvas_->undoStack()->clear();
+        canvas_->zoomToFit();
+        path_.clear();
+        updateTitle();
+        syncStyleUi();
+        return true;
+    }
     if (lower.endsWith(".mol") || lower.endsWith(".sdf") || lower.endsWith(".smi") || lower.endsWith(".inchi") ||
         lower.endsWith(".txt")) {
         auto mols = io::importFile(path, &err);
@@ -813,8 +829,9 @@ void MainWindow::open() {
     QSettings s;
     QString path = QFileDialog::getOpenFileName(
         this, "Open", prefs::startFolder(),
-        "All supported (*.cmfx *.chemfox *.chemdoc *.json *.svg *.mol *.sdf *.smi);;ChemFox (*.cmfx *.chemfox *.chemdoc *.json);;"
-        "SVG exported by ChemFox (*.svg);;Structures (*.mol *.sdf *.smi)");
+        "All supported (*.cmfx *.chemfox *.chemdoc *.json *.svg *.mol *.sdf *.smi *.cdx *.cdxml);;"
+        "ChemFox (*.cmfx *.chemfox *.chemdoc *.json);;SVG exported by ChemFox (*.svg);;Structures (*.mol *.sdf *.smi);;"
+        "ChemDraw (*.cdx *.cdxml)");
     if (path.isEmpty()) return;
     s.setValue("lastDir", QFileInfo(path).absolutePath());
     openPath(path);
@@ -887,9 +904,17 @@ bool MainWindow::saveAs() {
 void MainWindow::importStructure() {
     QSettings s;
     QString path = QFileDialog::getOpenFileName(this, "Import Structure", s.value("lastDir").toString(),
-                                                "Structures (*.mol *.sdf *.smi *.inchi *.txt)");
+                                                "Structures (*.mol *.sdf *.smi *.inchi *.txt *.cdx *.cdxml);;"
+                                                "MOL / SDF / SMILES / InChI (*.mol *.sdf *.smi *.inchi *.txt);;"
+                                                "ChemDraw (*.cdx *.cdxml)");
     if (path.isEmpty()) return;
     QString err;
+    if (io::isChemDrawPath(path)) {
+        // Keeps the drawing's layout and reaction arrows, placed as one block.
+        if (auto d = io::loadChemDraw(path, &err)) canvas_->insertDocument(*d);
+        else QMessageBox::warning(this, "Import", "Could not read structures: " + err);
+        return;
+    }
     auto mols = io::importFile(path, &err);
     if (mols.empty()) QMessageBox::warning(this, "Import", "Could not read structures: " + err);
     else canvas_->insertMolecules(mols);
