@@ -144,6 +144,7 @@ QJsonObject toJsonObject(const Document& d, bool withSmiles) {
         if (!a.line.isEmpty()) ao["line"] = a.line;
         if (a.widthScale != 1.0) ao["widthScale"] = a.widthScale;
         if (a.hideLetter) ao["hideLetter"] = true;
+        if (a.plainText) ao["plainText"] = true;
         objects.append(ao);
     }
     for (const auto& t : d.texts) {
@@ -319,6 +320,7 @@ std::optional<Document> fromJsonObject(QJsonObject o, QString* error) {
             a.line = ob.value("line").toString();
             a.widthScale = ob.value("widthScale").toDouble(1.0);
             a.hideLetter = ob.value("hideLetter").toBool();
+            a.plainText = ob.value("plainText").toBool();
             for (const auto& v : ob.value("via").toArray()) {
                 QJsonArray p = v.toArray();
                 a.via.emplace_back(p.at(0).toDouble(), p.at(1).toDouble());

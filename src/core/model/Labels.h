@@ -46,8 +46,9 @@ std::vector<TextRun> labelRuns(const QString& label);
 std::vector<TextRun> formulaRuns(const QString& text);
 
 // formulaRuns plus light markup: **bold** and *italic* ("*trans*-cinnamic acid").
-// An unmatched marker is kept as a literal asterisk.
-std::vector<TextRun> markupRuns(const QString& text);
+// An unmatched marker is kept as a literal asterisk. With `formulas` false the digits are left as
+// typed and only the markup is applied, for names that merely look like formulas (CYP3A4).
+std::vector<TextRun> markupRuns(const QString& text, bool formulas = true);
 
 // Formula string with digits marked: "C9H8O4" -> runs.
 std::vector<TextRun> hillRuns(const QString& formula);

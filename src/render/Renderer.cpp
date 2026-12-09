@@ -884,8 +884,9 @@ ArrowGeom Renderer::arrowGeom(const Arrow& a, const Document* d) const {
     }
     double maxW = 0;
     std::vector<std::vector<TextRun>> ra, rb;
-    for (const auto& l : above) { ra.push_back(labels::markupRuns(l)); maxW = std::max(maxW, runsWidth(ra.back(), f)); }
-    for (const auto& l : below) { rb.push_back(labels::markupRuns(l)); maxW = std::max(maxW, runsWidth(rb.back(), f)); }
+    const bool formulas = !a.plainText;
+    for (const auto& l : above) { ra.push_back(labels::markupRuns(l, formulas)); maxW = std::max(maxW, runsWidth(ra.back(), f)); }
+    for (const auto& l : below) { rb.push_back(labels::markupRuns(l, formulas)); maxW = std::max(maxW, runsWidth(rb.back(), f)); }
 
     for (const auto& q : a.path()) g.path.push_back(toPt(q));
     const bool bent = g.path.size() > 2;

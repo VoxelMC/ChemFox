@@ -236,7 +236,7 @@ std::vector<TextRun> labelRuns(const QString& label) {
 
 std::vector<TextRun> hillRuns(const QString& formula) { return labelRuns(formula); }
 
-std::vector<TextRun> markupRuns(const QString& text) {
+std::vector<TextRun> markupRuns(const QString& text, bool formulas) {
     // Split into styled segments first, then subscript formulas inside each segment.
     struct Seg { QString text; bool bold, italic; };
     std::vector<Seg> segs;
@@ -263,7 +263,7 @@ std::vector<TextRun> markupRuns(const QString& text) {
     for (const auto& s : segs) {
         if (s.text.isEmpty()) continue;
         // Bold text is a name (enzymes such as C4H or 4CL), never a formula to subscript.
-        auto runs = s.bold ? std::vector<TextRun>{{s.text}} : formulaRuns(s.text);
+        auto runs = s.bold || !formulas ? std::vector<TextRun>{{s.text}} : formulaRuns(s.text);
         for (auto r : runs) {
             r.bold = s.bold;
             r.italic = s.italic;

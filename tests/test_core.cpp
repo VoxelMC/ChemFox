@@ -315,6 +315,17 @@ TEST_CASE("markup: bold names, italic prefixes, formulas left alone where they a
     QString all;
     for (auto& r : labels::markupRuns("3 * 2")) all += r.text;
     CHECK(all == "3 * 2");
+    // Formula parsing turned off: digits stay as typed, markup still applies.
+    QString plain;
+    for (auto& r : labels::markupRuns("CYP3A4, O2", false)) {
+        CHECK(r.script == Script::Normal);
+        plain += r.text;
+    }
+    CHECK(plain == "CYP3A4, O2");
+    auto off = labels::markupRuns("*cis*-CuH2", false);
+    REQUIRE(off.size() >= 2);
+    CHECK(off[0].italic);
+    CHECK(off[0].text == "cis");
 }
 
 TEST_CASE("figure features round-trip: bent arrows, colours, text size, CXSMILES labels") {
@@ -449,6 +460,7 @@ TEST_CASE("arrow head and line styles round-trip") {
     a->bothHeads = true;
     a->line = "dotted";
     a->widthScale = 1.8;
+    a->plainText = true;
     d.molecules.push_back(fromSmiles("CC"));
     d.molecules.back().id = "mx";
     d.molecules.back().showStereo = true;
@@ -459,6 +471,7 @@ TEST_CASE("arrow head and line styles round-trip") {
     CHECK(back->arrows[0].bothHeads);
     CHECK(back->arrows[0].line == "dotted");
     CHECK(back->arrows[0].widthScale == 1.8);
+    CHECK(back->arrows[0].plainText);
     CHECK(back->molecule("mx")->showStereo);
     CHECK(back->molecule("mx")->showCarbons);
 }
