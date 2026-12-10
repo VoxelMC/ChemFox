@@ -90,6 +90,11 @@ public:
     void numberCompounds();
     // Inserted at `at` (model units) when given, else at the cursor or the view centre.
     void insertMolecules(const std::vector<Molecule>& mols, std::optional<QPointF> at = std::nullopt);
+    // Add a copy of `src` (fresh ids) centred on `at`, as one undo step, and select it. Reaction schemes
+    // come along only with `withSchemes`.
+    void insertDocument(const Document& src, QPointF at, const QString& undoText, bool withSchemes = false);
+    void insertDocument(const Document& src, bool withSchemes = true) { insertDocument(src, defaultInsertPoint(), "Import", withSchemes); }
+    QPointF defaultInsertPoint() const;
     void insertSmiles(const QString& smiles, std::optional<QPointF> at = std::nullopt);
     void selectAll();
     void deleteSelection();
@@ -128,6 +133,9 @@ public:
     // A dot grid (screen only, never exported); with snapping on, dragged objects land on it.
     // `size` is the grid spacing in bond lengths.
     void setGrid(bool show, bool snap, double size);
+    // Arrange Scheme keeps arrows horizontal or vertical (no diagonals).
+    void setOrthogonalArrange(bool on) { orthogonalArrange_ = on; }
+    bool orthogonalArrange() const { return orthogonalArrange_; }
     bool showsGrid() const { return showGrid_; }
     bool snapsToGrid() const { return snapGrid_; }
     double gridSize() const { return gridSize_; }
@@ -238,7 +246,8 @@ private:
     QString stickyAtom_;
     int groupsGen_ = -1;
     bool steerToMouse_ = true;
-    bool wheelPans_ = false;  // labels::groupsGeneration() the chemistry caches were built with
+    bool wheelPans_ = false;
+    bool orthogonalArrange_ = false;  // labels::groupsGeneration() the chemistry caches were built with
     QPointF lastMouse_;
     bool mouseInside_ = false;
     std::vector<Hit> hits_;

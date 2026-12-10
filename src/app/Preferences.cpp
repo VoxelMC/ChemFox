@@ -361,7 +361,12 @@ QWidget* PreferencesDialog::drawingTab() {
     lay->addLayout(stepRow);
     lay->addWidget(note("Hold Alt while dragging to draw at any angle."));
     lay->addWidget(settingBox("Scroll wheel pans (Ctrl+scroll zooms)", prefs::kWheelPans, false, this, emitChanged));
-    lay->addWidget(note("Handy on a trackpad. Off: the wheel zooms and Shift+scroll pans."));
+    lay->addWidget(note("For a mouse wheel. Off: the wheel zooms and Shift+scroll pans. Trackpads always pan with two "
+                         "fingers and zoom with a pinch."));
+    lay->addWidget(settingBox("Arrange Scheme keeps arrows horizontal or vertical", prefs::kOrthogonalArrange, false,
+                              this, emitChanged));
+    lay->addWidget(note("Rounds every arrow to the nearest quarter turn instead of the nearest eighth, so a scheme "
+                         "comes out on a grid with no diagonal arrows (also Reaction → Orthogonal Arrows)."));
     lay->addWidget(settingBox("Show the page width guide", prefs::kPageGuide, false, this, emitChanged));
     lay->addWidget(note("Dashed lines at the style's page width, where Arrange Scheme wraps rows (also View → Page Width Guide)."));
     auto* gridRow = new QHBoxLayout;

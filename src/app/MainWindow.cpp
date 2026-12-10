@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "app/HintBar.h"
 #include "version.h"
 
 #include "app/ReactionBuilder.h"
@@ -12,6 +13,7 @@
 #include "core/model/Labels.h"
 #include "editor/Canvas.h"
 #include "editor/Templates.h"
+#include "io/ChemDraw.h"
 #include "io/Emf.h"
 #include "io/Export.h"
 #include "io/Native.h"
@@ -73,25 +75,36 @@ QString richFormula(const QString& f) {
     return out;
 }
 
-// A tool icon with its hover key in the bottom-right corner ("V", "⇧A"), on a small chip so it reads over
-// the drawing. An empty key gives the plain icon.
+// A tool icon with its hover key ("V", "⇧A") as a small keycap in the bottom-right corner. The icon is
+// shrunk towards the top-left and a clear gap is cut around the keycap, so the two never overlap.
+// An empty key gives the plain icon.
 QIcon keyBadge(const QIcon& base, QString key, const QColor& ink, const QColor& bg) {
     if (key.isEmpty()) return base;
     key.replace("Shift+", QString::fromUtf8("⇧"));
-    QPixmap pm = base.pixmap(48, 48);
+    QPixmap pm(48, 48);  // drawn at 2x
+    pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.drawPixmap(QRectF(0, 0, 38, 38), base.pixmap(48, 48), QRectF(0, 0, 48, 48));
+
     QFont f("Arial");
-    f.setPixelSize(key.size() > 1 ? 26 : 30);  // drawn at 2x: about 13-15 px on screen
+    f.setPixelSize(17);  // about 8-9 px on screen
     f.setBold(true);
     p.setFont(f);
-    QRectF r = QFontMetricsF(f).tightBoundingRect(key).adjusted(-4, -4, 4, 4);
-    r.moveBottomRight(QPointF(48, 48));
-    QColor chip = bg;
-    chip.setAlpha(230);
+    QFontMetricsF fm(f);
+    const double h = 20, w = std::max(h, fm.horizontalAdvance(key) + 8);
+    QRectF r(48 - w - 1, 48 - h - 1, w, h);
+    p.setCompositionMode(QPainter::CompositionMode_Clear);  // the gap between icon and keycap
     p.setPen(Qt::NoPen);
-    p.setBrush(chip);
-    p.drawRoundedRect(r, 4, 4);
+    p.setBrush(Qt::black);
+    p.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 7, 7);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    QColor edge = ink;
+    edge.setAlphaF(0.55);
+    p.setBrush(bg);
+    p.setPen(QPen(edge, 2));
+    p.drawRoundedRect(r, 5, 5);
     p.setPen(ink);
     p.drawText(r, Qt::AlignCenter, key);
     return QIcon(pm);
@@ -164,7 +177,12 @@ MainWindow::MainWindow() {
         if (top->menu()) shortcuts_.addMenu(top->menu());
     shortcuts_.load();
 
-    connect(canvas_, &Canvas::status, this, [this](const QString& s) { statusBar()->showMessage(s); });
+    hints_ = new HintBar(this);
+    statusBar()->addWidget(hints_, 1);
+    connect(canvas_, &Canvas::status, this, [this](const QString& s) {
+        statusBar()->clearMessage();  // a "Saved …" message gives way to the next hint
+        hints_->setText(s);
+    });
     connect(canvas_, &Canvas::infoTargetChanged, this, &MainWindow::updateInfo);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::updateInfo);
     connect(canvas_, &Canvas::documentChanged, this, &MainWindow::syncStyleUi);
@@ -208,7 +226,7 @@ MainWindow::MainWindow() {
     updateWarnings();
     syncStyleUi();
     canvas_->setFocus();
-    statusBar()->showMessage("Drag to select; pick Chain or Arrow on the toolbar to draw. Hover an atom or bond and type to change it.");
+    hints_->setText("Drag to select; pick Chain or Arrow on the toolbar to draw. Hover an atom or bond and type to change it.");
 }
 
 void MainWindow::buildMenus() {
@@ -321,6 +339,14 @@ void MainWindow::buildMenus() {
     auto* rxn = menuBar()->addMenu("&Reaction");
     reactionMenu_ = rxn;
     rxn->addAction("&Arrange Scheme", QKeySequence("Ctrl+Shift+A"), canvas_, &Canvas::arrangeScheme);
+    orthogonalAction_ = rxn->addAction("&Orthogonal Arrows");
+    orthogonalAction_->setCheckable(true);
+    orthogonalAction_->setStatusTip("Arrange Scheme rounds every arrow to horizontal or vertical, so the scheme "
+                                    "comes out on a grid with no diagonal arrows");
+    connect(orthogonalAction_, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(prefs::kOrthogonalArrange, on);
+        applyPreferences();
+    });
     rxn->addAction("A&lign Products to Reactants", QKeySequence("Ctrl+Shift+L"), canvas_, &Canvas::alignAllProducts)
         ->setStatusTip("Redraw each product so the part it shares with its reactant matches (selection only, if any)");
     rxn->addAction("&Number Compounds", QKeySequence("Ctrl+Shift+N"), canvas_, &Canvas::numberCompounds);
@@ -341,6 +367,9 @@ void MainWindow::buildMenus() {
     mapModeAction_ = mapMode;
     auto* arrowMenu = rxn->addMenu("A&rrow");
     cmd(arrowMenu, "Swap Above / Below Text", "arrow.swapText");
+    cmd(arrowMenu, "Automatic Subscripts On / Off", "arrow.plainText")
+        ->setStatusTip("Off: the digits in the arrow's text stay as typed, for names that only look like formulas "
+                       "— enzymes (CYP3A4, ADH1), ligands and catalyst codes");
     cmd(arrowMenu, "Reverse Direction", "arrow.reverse");
     cmd(arrowMenu, "Straighten (Remove Corners)", "arrow.straighten");
     cmd(arrowMenu, "Next Head Style", "arrow.nextHead");
@@ -731,6 +760,11 @@ void MainWindow::applyPreferences() {
     geom::setDefaultSnapStep((s.value(prefs::kBondStep, 30).toInt() == 15 ? 15 : 30) * M_PI / 180.0);
     canvas_->setGrid(s.value(prefs::kShowGrid, false).toBool(), s.value(prefs::kSnapGrid, false).toBool(),
                      s.value(prefs::kGridSize, 0.5).toDouble());
+    canvas_->setOrthogonalArrange(s.value(prefs::kOrthogonalArrange, false).toBool());
+    if (orthogonalAction_) {
+        QSignalBlocker block(orthogonalAction_);
+        orthogonalAction_->setChecked(canvas_->orthogonalArrange());
+    }
     for (auto [act, on] : {std::pair{pageGuideAction_, s.value(prefs::kPageGuide, false).toBool()},
                            std::pair{gridAction_, canvas_->showsGrid()}, std::pair{snapGridAction_, canvas_->snapsToGrid()}}) {
         if (!act) continue;
@@ -779,6 +813,21 @@ bool MainWindow::reopenLastFile() {
 bool MainWindow::openPath(const QString& path) {
     QString lower = path.toLower();
     QString err;
+    if (io::isChemDrawPath(path)) {
+        // Opened as a new, untitled ChemFox drawing: saving never writes back over the ChemDraw file.
+        auto d = io::loadChemDraw(path, &err);
+        if (!d) {
+            QMessageBox::warning(this, "Open", "Could not read " + QFileInfo(path).fileName() + ":\n" + err);
+            return false;
+        }
+        canvas_->setDocument(*d);
+        canvas_->undoStack()->clear();
+        canvas_->zoomToFit();
+        path_.clear();
+        updateTitle();
+        syncStyleUi();
+        return true;
+    }
     if (lower.endsWith(".mol") || lower.endsWith(".sdf") || lower.endsWith(".smi") || lower.endsWith(".inchi") ||
         lower.endsWith(".txt")) {
         auto mols = io::importFile(path, &err);
@@ -813,8 +862,9 @@ void MainWindow::open() {
     QSettings s;
     QString path = QFileDialog::getOpenFileName(
         this, "Open", prefs::startFolder(),
-        "All supported (*.cmfx *.chemfox *.chemdoc *.json *.svg *.mol *.sdf *.smi);;ChemFox (*.cmfx *.chemfox *.chemdoc *.json);;"
-        "SVG exported by ChemFox (*.svg);;Structures (*.mol *.sdf *.smi)");
+        "All supported (*.cmfx *.chemfox *.chemdoc *.json *.svg *.mol *.sdf *.smi *.cdx *.cdxml);;"
+        "ChemFox (*.cmfx *.chemfox *.chemdoc *.json);;SVG exported by ChemFox (*.svg);;Structures (*.mol *.sdf *.smi);;"
+        "ChemDraw (*.cdx *.cdxml)");
     if (path.isEmpty()) return;
     s.setValue("lastDir", QFileInfo(path).absolutePath());
     openPath(path);
@@ -887,9 +937,17 @@ bool MainWindow::saveAs() {
 void MainWindow::importStructure() {
     QSettings s;
     QString path = QFileDialog::getOpenFileName(this, "Import Structure", s.value("lastDir").toString(),
-                                                "Structures (*.mol *.sdf *.smi *.inchi *.txt)");
+                                                "Structures (*.mol *.sdf *.smi *.inchi *.txt *.cdx *.cdxml);;"
+                                                "MOL / SDF / SMILES / InChI (*.mol *.sdf *.smi *.inchi *.txt);;"
+                                                "ChemDraw (*.cdx *.cdxml)");
     if (path.isEmpty()) return;
     QString err;
+    if (io::isChemDrawPath(path)) {
+        // Keeps the drawing's layout and reaction arrows, placed as one block.
+        if (auto d = io::loadChemDraw(path, &err)) canvas_->insertDocument(*d);
+        else QMessageBox::warning(this, "Import", "Could not read structures: " + err);
+        return;
+    }
     auto mols = io::importFile(path, &err);
     if (mols.empty()) QMessageBox::warning(this, "Import", "Could not read structures: " + err);
     else canvas_->insertMolecules(mols);
@@ -1038,7 +1096,8 @@ void MainWindow::showKeyReference() {
 Drag on empty canvas → zig-zag chain. Hold Alt → no snapping.<br>
 Click → select molecule (Shift adds, Alt: single atom). Shift+drag → box select.<br>
 Drag a bond, or Ctrl+drag anything → move; hold Shift while moving for snap guides; Alt+drag → move a copy.<br>
-Wheel → zoom. Middle/right drag or Space+drag → pan.</p>
+Wheel → zoom. Middle/right drag or Space+drag → pan.<br>
+Trackpad: two-finger scroll → pan, pinch → zoom, two-finger double tap → zoom in / back to fit.</p>
 <p>Every key and command is rebindable in <i>Edit → Keyboard Shortcuts</i> (Ctrl+Alt+K).</p>)";
     QDialog dlg(this);
     dlg.setWindowTitle("Keyboard Reference");

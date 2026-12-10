@@ -4,6 +4,7 @@
 
 #include "core/model/Document.h"
 
+#include <QByteArray>
 #include <QHash>
 #include <QMap>
 #include <optional>
@@ -51,6 +52,18 @@ std::vector<Molecule> fromMolBlocks(const QString& text, QString* error = nullpt
 std::vector<Molecule> fromText(const QString& text, QString* error = nullptr);
 
 QString toMolBlock(const Molecule& m);
+
+// ChemDraw import, binary .cdx or XML .cdxml (told apart by content): the structures RDKit finds,
+// with the wedges and hashes drawn in ChemDraw. Coordinates are RDKit's (one scale for the whole
+// drawing, y down), not centred: io/ChemDraw places them on the drawing with the ids below.
+struct ChemDrawContent {
+    std::vector<Molecule> molecules;
+    std::vector<quint32> fragmentIds;            // the ChemDraw fragment each molecule came from (0 = unknown)
+    std::vector<std::vector<quint32>> nodeIds;   // per molecule, per atom: its ChemDraw node id (0 = none)
+};
+ChemDrawContent fromChemDraw(const QByteArray& data, QString* error = nullptr);
+// False when this RDKit was built without Revvity's ChemDraw parser: it then reads CDXML only.
+bool canReadCdx();
 
 // --- reactions ---------------------------------------------------------------
 struct ReactionText {

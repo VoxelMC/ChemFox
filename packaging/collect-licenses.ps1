@@ -33,10 +33,12 @@ if (Test-Path $extra) {
     New-Item -ItemType Directory -Force $out | Out-Null
     Copy-Item (Join-Path $extra "*.txt") $out -Force
     $index += "", "Compiled into RDKit (licences in rdkit-bundled\):",
-        "  InChI 1.06 (IUPAC/InChI Trust) - MIT",
+        "  InChI 1.07.3 (IUPAC/InChI Trust) - MIT",
         "  coordgenlibs (Schrodinger) - BSD-3-Clause",
         "  maeparser (Schrodinger) - MIT",
         "  RingDecomposerLib (Rarey lab) - BSD-3-Clause",
+        "  ChemDraw file-format code (Revvity Inc, CambridgeSoft Corp and others) - BSD-3-Clause",
+        "  expatpp (AD Software) - MPL-1.0; source at https://github.com/Glysade/chemdraw/tree/v1.0.14/expatpp",
         "  Eigen (header-only, unmodified) - MPL-2.0; source at https://gitlab.com/libeigen/eigen"
 }
 $index += "",

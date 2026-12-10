@@ -42,6 +42,7 @@ inline const char* kPageGuide = "prefs/pageGuide";         // bool, false
 inline const char* kShowGrid = "prefs/showGrid";           // bool, false
 inline const char* kSnapGrid = "prefs/snapGrid";           // bool, false
 inline const char* kGridSize = "prefs/gridSize";           // double, bond lengths, 0.5
+inline const char* kOrthogonalArrange = "prefs/orthogonalArrange";  // bool, false: Arrange Scheme uses 90° only
 inline const char* kExportFormat = "prefs/exportFormat";   // QString: svg, pdf, png, emf; default svg
 
 QString defaultStyle();

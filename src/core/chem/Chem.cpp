@@ -11,6 +11,7 @@
 #include <GraphMol/FMCS/FMCS.h>
 #include <GraphMol/SmilesParse/SmartsWrite.h>
 #include <GraphMol/Substruct/SubstructMatch.h>
+#include <GraphMol/FileParsers/CDXMLParser.h>
 #include <GraphMol/FileParsers/FileParsers.h>
 #include <GraphMol/FileParsers/MolFileStereochem.h>
 #include <GraphMol/MolOps.h>
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <sstream>
 
 namespace cd::chem {
 
@@ -210,26 +212,44 @@ QMap<QString, int> countElements(const Built& b, int* charge) {
     return counts;
 }
 
-Molecule fromRd(RWMol& mol, bool computeCoords) {
+// Median bond length of the molecules' 2D coordinates; `fallback` when there are no bonds.
+double medianBond(const std::vector<const RDKit::ROMol*>& mols, double fallback = 1.5) {
+    std::vector<double> lens;
+    for (const auto* mol : mols) {
+        if (!mol->getNumConformers()) continue;
+        const auto& conf = mol->getConformer();
+        for (auto bd : mol->bonds())
+            lens.push_back((conf.getAtomPos(bd->getBeginAtomIdx()) - conf.getAtomPos(bd->getEndAtomIdx())).length());
+    }
+    if (lens.empty()) return fallback;
+    std::nth_element(lens.begin(), lens.begin() + lens.size() / 2, lens.end());
+    return lens[lens.size() / 2] > 1e-3 ? lens[lens.size() / 2] : fallback;
+}
+
+struct FromRdOptions {
+    bool computeCoords = false;
+    double scale = 0;          // RDKit units per bond; 0 = this molecule's median bond
+    bool centre = true;        // centre the molecule on the origin; otherwise keep its place
+    bool drawnWedges = false;  // keep the wedges the file drew (where it recorded them)
+};
+
+Molecule fromRd(RWMol& mol, const FromRdOptions& opt) {
     Molecule m;
     if (!mol.getRingInfo()->isInitialized()) RDKit::MolOps::fastFindRings(mol);
-    if (computeCoords || mol.getNumConformers() == 0) {
+    if (opt.computeCoords || mol.getNumConformers() == 0) {
         RDDepict::preferCoordGen = true;
         RDDepict::compute2DCoords(mol);
     }
     try { RDKit::MolOps::Kekulize(mol, true); } catch (...) {}
     const auto& conf = mol.getConformer();
-    RDKit::WedgeMolBonds(mol, &conf);
+    bool drawn = false;
+    if (opt.drawnWedges)
+        for (auto bd : mol.bonds()) drawn |= bd->hasProp(RDKit::common_properties::_MolFileBondCfg);
+    if (drawn) RDKit::Chirality::reapplyMolBlockWedging(mol);
+    else RDKit::WedgeMolBonds(mol, &conf);
 
     // Normalise so the median bond is 1.0.
-    std::vector<double> lens;
-    for (auto bd : mol.bonds())
-        lens.push_back((conf.getAtomPos(bd->getBeginAtomIdx()) - conf.getAtomPos(bd->getEndAtomIdx())).length());
-    double scale = 1.5;
-    if (!lens.empty()) {
-        std::nth_element(lens.begin(), lens.begin() + lens.size() / 2, lens.end());
-        if (lens[lens.size() / 2] > 1e-3) scale = lens[lens.size() / 2];
-    }
+    const double scale = opt.scale > 0 ? opt.scale : medianBond({&mol});
 
     int n = 0;
     for (auto at : mol.atoms()) {
@@ -276,8 +296,14 @@ Molecule fromRd(RWMol& mol, bool computeCoords) {
         }
         m.bonds.push_back(b);
     }
-    m.translate(-m.center());
+    if (opt.centre) m.translate(-m.center());
     return m;
+}
+
+Molecule fromRd(RWMol& mol, bool computeCoords) {
+    FromRdOptions opt;
+    opt.computeCoords = computeCoords;
+    return fromRd(mol, opt);
 }
 
 }  // namespace
@@ -503,6 +529,54 @@ std::vector<Molecule> fromText(const QString& text, QString* error) {
         if (smi.isEmpty()) continue;
         if (auto m = fromSmiles(smi, error)) out.push_back(*m);
         else return {};
+    }
+    return out;
+}
+
+bool canReadCdx() { return RDKit::v2::CDXMLParser::hasChemDrawCDXSupport(); }
+
+ChemDrawContent fromChemDraw(const QByteArray& data, QString* error) {
+    quietRdkit();
+    ChemDrawContent out;
+    std::vector<std::unique_ptr<RWMol>> mols;
+    try {
+        std::istringstream in(std::string(data.constData(), size_t(data.size())), std::ios::binary);
+        RDKit::v2::CDXMLParser::CDXMLParserParams params;  // auto-detects CDX and CDXML
+        mols = RDKit::v2::CDXMLParser::MolsFromCDXMLDataStream(in, params);
+    } catch (const std::exception& e) {
+        if (error) *error = e.what();
+        return out;
+    }
+    std::vector<const RDKit::ROMol*> all;
+    for (const auto& mol : mols)
+        if (mol && mol->getNumAtoms()) all.push_back(mol.get());
+    if (all.empty()) {
+        if (error && error->isEmpty())
+            *error = !canReadCdx() && !data.trimmed().startsWith('<')
+                         ? "This build of ChemFox reads ChemDraw files only in CDXML format"
+                         : "No structures found";
+        return out;
+    }
+    // One scale for the whole drawing so the structures keep their sizes and places.
+    FromRdOptions opt;
+    opt.scale = medianBond(all);
+    opt.centre = false;
+    opt.drawnWedges = true;
+    for (const auto& mol : mols) {
+        if (!mol || !mol->getNumAtoms()) continue;
+        FromRdOptions o = opt;
+        o.computeCoords = o.centre = mol->getNumConformers() == 0;
+        int frag = 0;  // stored as int; the node ids below as unsigned
+        try { mol->getPropIfPresent("CDX_FRAG_ID", frag); } catch (...) { frag = 0; }
+        std::vector<quint32> nodes;
+        for (auto at : mol->atoms()) {
+            unsigned id = 0;
+            try { at->getPropIfPresent("_CDX_ATOM_ID", id); } catch (...) { id = 0; }
+            nodes.push_back(id);
+        }
+        out.molecules.push_back(fromRd(*mol, o));  // atoms keep RDKit's order
+        out.fragmentIds.push_back(quint32(std::max(frag, 0)));
+        out.nodeIds.push_back(std::move(nodes));
     }
     return out;
 }

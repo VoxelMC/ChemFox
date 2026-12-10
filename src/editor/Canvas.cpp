@@ -24,6 +24,8 @@
 #include <QResizeEvent>
 #include <QLabel>
 #include <QMimeData>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
@@ -59,7 +61,7 @@ void Canvas::setDocument(const Document& d) {
         if (!doc_.arrows.empty()) {
             if (doc_.schemes.empty()) edits::buildScheme(doc_);
             else edits::renumber(doc_);
-            layout::layoutSchemes(doc_, renderer_, overlay_);
+            layout::layoutSchemes(doc_, renderer_, overlay_, nullptr, orthogonalArrange_);
         }
     }
     documentReplaced();
@@ -263,42 +265,47 @@ QString Canvas::hoverTargetName(const Hit& h) const {
     }
 }
 
+// Hover hints use a small markup that the status bar draws as keycaps and boxes (see HintBar):
+// "Title — keys: action · keys: action", where [k] is a key and {drag} a mouse action.
 void Canvas::updateStatus() {
     Hit h = hover();
     if (mapMode_) {
-        emit status("Mapping — drag from a reactant atom to a product atom to map them · drag an atom to empty "
-                    "space to unmap it · Esc or Ctrl+M: done");
+        emit status("Mapping — {drag} reactant atom to product atom: map them · {drag} atom to empty space: unmap it · "
+                    "[Esc] or [Ctrl]+[M]: done");
         return;
     }
-    QString more = hits_.size() > 1 ? QString("   ·   Tab: next of %1 overlapping").arg(hits_.size()) : QString();
+    QString more = hits_.size() > 1 ? QString(" · [Tab]: next of %1 overlapping").arg(hits_.size()) : QString();
     switch (h.kind) {
     case Hit::AtomHit: {
         const Atom* a = doc_.molecule(h.molId)->atom(h.id);
         QString what = a->label.isEmpty() ? a->el : a->label;
-        emit status(QString("Atom %1 — C N O S P F H, l b i: element · Enter: label · +/−: charge · 1 2 3: grow bond · "
-                            "Shift+3…8: ring · r: benzene · drag: new bond · Ctrl+Alt+drag (or drag once selected): move it%2").arg(what, more));
+        emit status(QString("Atom %1 — [C] [N] [O] [S] [P] [F] [H] [l] [b] [i]: element · [Enter]: label · [+] [−]: charge · "
+                            "[1] [2] [3]: grow bond · [Shift]+[3…8]: ring · [r]: benzene · {drag}: new bond · "
+                            "[Ctrl]+[Alt]+{drag}: move it (or drag once selected)%2").arg(what, more));
         break;
     }
     case Hit::BondHit:
-        emit status("Bond — 1 2 3: order · w h y: wedge/hash/wavy · f: flip · Shift+3…8: fuse ring · r: benzene · "
-                    "drag: move molecule" + more);
+        emit status("Bond — [1] [2] [3]: order · [w] [h] [y]: wedge / hash / wavy · [f]: flip · [Shift]+[3…8]: fuse ring · "
+                    "[r]: benzene · {drag}: move molecule" + more);
         break;
     case Hit::ArrowHit:
-        emit status("Arrow — Enter: conditions · k: arrow kind · drag ends to resize · bent arrows: drag a corner or leg to reshape, Ctrl+drag to move · right-click: more" + more);
+        emit status("Arrow — [Enter]: conditions · [k]: arrow kind · {drag} an end: resize · {drag} corner or leg: reshape bent arrow · "
+                    "[Ctrl]+{drag}: move · {right-click}: more" + more);
         break;
-    case Hit::TextHit: emit status("Text — Enter: edit" + more); break;
-    case Hit::PlusHit: emit status("Plus sign — Delete: remove it · right-click: more" + more); break;
+    case Hit::TextHit: emit status("Text — [Enter]: edit" + more); break;
+    case Hit::PlusHit: emit status("Plus sign — [Delete]: remove it · {right-click}: more" + more); break;
     case Hit::CurvedHit:
-        emit status("Mechanism arrow — drag the curve or its control handles to shape it · drag an end onto an atom or bond to "
-                    "attach it there · K: electron pair / single electron · F: flip side · right-click: Reset Shape and more" + more);
+        emit status("Mechanism arrow — {drag} curve or handles: shape it · {drag} an end onto an atom or bond: attach it · "
+                    "[K]: electron pair / single electron · [F]: flip side · {right-click}: reset shape and more" + more);
         break;
-    case Hit::NumberHit: emit status("Compound number — Enter: edit number or caption" + more); break;
+    case Hit::NumberHit: emit status("Compound number — [Enter]: edit number or caption" + more); break;
     default: {
-        static const char* drags[] = {"drag: select", "drag: draw a chain", "drag: draw an arrow",
-                                      "click corners, double-click or Enter to finish the bent arrow",
-                                      "click: add text", "drag from an atom or bond to where the electrons go"};
-        emit status(QString("Empty canvas — %1 · C N O…: atom · Shift+3…8: ring · r: benzene · a: arrow · t: text · "
-                            "drag from an atom: bond · Ctrl+drag: move · wheel: zoom · middle/Space drag: pan")
+        static const char* drags[] = {"{drag}: select", "{drag}: draw a chain", "{drag}: draw an arrow",
+                                      "{click}: add a corner · {double-click} or [Enter]: finish bent arrow",
+                                      "{click}: add text", "{drag} from an atom or bond: where the electrons go"};
+        emit status(QString("Empty canvas — %1 · [C] [N] [O] …: atom · [Shift]+[3…8]: ring · [r]: benzene · [a]: arrow · "
+                            "[t]: text · {drag} from an atom: bond · [Ctrl]+{drag}: move · {wheel}: zoom · "
+                            "{middle-drag} or [Space]+{drag}: pan")
                         .arg(drags[int(tool_)]));
     }
     }
@@ -787,7 +794,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
         rotateShown_ = ang;
         doc_ = dragOrig_;
         edits::transformAbout(doc_, rotateIds_, rotateCenter_, std::cos(ang), -std::sin(ang), std::sin(ang), std::cos(ang));
-        emit status(QString("Rotate %1°  (15° steps; hold Alt to turn freely)").arg(std::round(ang * 180 / M_PI)));
+        emit status(QString("Rotate %1° — 15° steps · hold [Alt]: turn freely").arg(std::round(ang * 180 / M_PI)));
         break;
     }
     case Drag::ArrowHead:
@@ -887,7 +894,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
                 stickyAtom_ = startId;
                 updateHover(pos);
                 update();
-                emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+                emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
                 break;
             }
             clickSelect((e->modifiers() & Qt::AltModifier) ? startId : pressHit_.molId);
@@ -946,7 +953,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
             if (selected_.contains(pressHit_.id) && !shift) {
                 stickyAtom_ = pressHit_.id;
                 updateHover(pos);
-                emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+                emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
             } else {
                 clickSelect(pressHit_.id);
             }
@@ -977,7 +984,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
                 curvedFrom_ = endFor(pressHit_, pressModel_);
                 curvedHalf_ = half;
                 curvedPending_ = true;
-                emit status("Mechanism arrow: now click (or press M over) where the electrons go · Esc cancels");
+                emit status("Mechanism arrow — {click} or [M]: where the electrons go · [Esc]: cancel");
             } else if (pressHit_.kind == Hit::CurvedHit) {
                 clickSelect(pressHit_.id);
             } else {
@@ -1053,7 +1060,7 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
         stickyAtom_ = h.id;
         updateHover(e->position());
         update();
-        emit status("Focused atom: keys act on it, arrow keys move to a neighbour, Esc finishes.");
+        emit status("Focused atom — keys act on it · [←] [↑] [→] [↓]: move to a neighbour · [Esc]: finish");
         break;
     case Hit::BondHit: selected_ = {h.molId}; update(); break;
     case Hit::ArrowHit: editArrow(h.id); break;
@@ -1065,6 +1072,19 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
 
 void Canvas::wheelEvent(QWheelEvent* e) {
     fitPending_ = false;
+    // A trackpad (or other precise scrolling surface) scrolls in phases or pixels: two fingers pan, 1:1, whatever the
+    // wheel setting, and Ctrl+scroll (how Windows reports a pinch) zooms. Pinches on macOS and Linux arrive as gestures.
+    const bool precise = e->phase() != Qt::NoScrollPhase || !e->pixelDelta().isNull() ||
+                         (e->device() && e->device()->type() == QInputDevice::DeviceType::TouchPad);
+    if (precise) {
+        if (e->modifiers() & Qt::ControlModifier) {
+            zoomBy(std::pow(1.0015, e->angleDelta().y()), e->position());
+            return;
+        }
+        pan_ += e->pixelDelta().isNull() ? QPointF(e->angleDelta()) * 0.5 : QPointF(e->pixelDelta());
+        update();
+        return;
+    }
     if (e->modifiers() & Qt::ShiftModifier) {
         pan_ += QPointF(e->angleDelta().y(), e->angleDelta().x()) * 0.5;
         update();
@@ -1085,6 +1105,22 @@ void Canvas::leaveEvent(QEvent*) {
 }
 
 bool Canvas::event(QEvent* e) {
+    // Trackpad gestures: pinch zooms around the fingers; a two-finger double tap (smart zoom) zooms in on the spot,
+    // or back out to the whole drawing if it was fitted.
+    if (e->type() == QEvent::NativeGesture) {
+        auto* g = static_cast<QNativeGestureEvent*>(e);
+        switch (g->gestureType()) {
+        case Qt::ZoomNativeGesture:
+            zoomBy(1.0 + g->value(), g->position());
+            return true;
+        case Qt::SmartZoomNativeGesture:
+            if (fitPending_) zoomBy(2.5, g->position());
+            else zoomToFit();
+            return true;
+        default:
+            break;
+        }
+    }
     // Tab cycles hover targets instead of moving focus.
     if (e->type() == QEvent::KeyPress) {
         auto* ke = static_cast<QKeyEvent*>(e);
@@ -1522,21 +1558,27 @@ void Canvas::editArrow(const QString& arrowId) {
     form->addRow("Kind:", kind);
     form->addRow("Above:", above);
     form->addRow("Below:", below);
-    auto* hint = new QLabel("Formulas are subscripted automatically (H2O → H₂O). One item per line.");
+    auto* formulas = new QCheckBox("Subscript formulas automatically (H2O → H₂O)");
+    formulas->setChecked(!a->plainText);
+    formulas->setToolTip("Off: the digits stay as typed, for names that only look like formulas — enzymes "
+                         "(CYP3A4, ADH1), ligands and catalyst codes");
+    auto* hint = new QLabel("One item per line. **bold** and *italic* work either way.");
     hint->setStyleSheet("color: gray");
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     auto* lay = new QVBoxLayout(&dlg);
     lay->addLayout(form);
+    lay->addWidget(formulas);
     lay->addWidget(hint);
     lay->addWidget(buttons);
     dlg.resize(420, 0);
     if (dlg.exec() != QDialog::Accepted) return;
     ArrowKind k = ArrowKind(kind->currentIndex());
     QString ab = above->toPlainText().trimmed(), be = below->toPlainText().trimmed();
+    const bool plain = !formulas->isChecked();
     edit("Arrow", [&](Document& d) {
-        if (Arrow* x = d.arrow(arrowId)) { x->kind = k; x->above = ab; x->below = be; }
+        if (Arrow* x = d.arrow(arrowId)) { x->kind = k; x->above = ab; x->below = be; x->plainText = plain; }
     });
 }
 
@@ -1631,9 +1673,10 @@ void Canvas::arrangeScheme() {
     }
     edit(only.isEmpty() ? "Arrange scheme" : "Arrange selection", [&](Document& d) {
         edits::buildScheme(d);
-        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only);
+        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only, orthogonalArrange_);
     });
     if (!only.isEmpty()) emit status("Arranged the selected part; everything else was left where it was.");
+    else if (orthogonalArrange_) emit status("Arranged on a grid: every arrow runs across or down the page.");
 }
 
 std::vector<Step> Canvas::inferredSteps() const {
@@ -1772,40 +1815,61 @@ void Canvas::cut() {
     deleteSelection();
 }
 
+QPointF Canvas::defaultInsertPoint() const {
+    return mouseInside_ ? toModel(lastMouse_) : toModel(rect().center());
+}
+
+void Canvas::insertDocument(const Document& source, QPointF at, const QString& undoText, bool withSchemes) {
+    const Document* src = &source;
+    QSet<QString> newIds;
+    edit(undoText, [&](Document& d) {
+        QRectF b;
+        for (const auto& m : src->molecules) b |= m.bounds().adjusted(-0.01, -0.01, 0.01, 0.01);
+        for (const auto& a : src->arrows) b |= QRectF(a.tail(), a.head()).normalized().adjusted(-0.01, -0.01, 0.01, 0.01);
+        for (const auto& t : src->texts) b |= QRectF(t.x, t.y, 0.01, 0.01);
+        QPointF off = at - b.center();
+        QHash<QString, QString> atomIds, bondIds, molIds, arrowIds;
+        for (auto m : src->molecules) {
+            QHash<QString, QString> ren;
+            for (auto& a : m.atoms) ren[a.id] = d.newId("a");
+            atomIds.insert(ren);
+            m.renameAtoms(ren);
+            for (auto& bd : m.bonds) { QString nid = d.newId("b"); bondIds[bd.id] = nid; bd.id = nid; }
+            const QString oldId = m.id;
+            m.id = d.newId("m");
+            molIds[oldId] = m.id;
+            m.translate(off);
+            newIds.insert(m.id);
+            d.molecules.push_back(m);
+        }
+        for (auto a : src->arrows) { const QString oldId = a.id; a.id = d.newId("r"); arrowIds[oldId] = a.id; a.translate(off); newIds.insert(a.id); d.arrows.push_back(a); }
+        for (auto t : src->texts) { t.id = d.newId("t"); t.x += off.x(); t.y += off.y(); newIds.insert(t.id); d.texts.push_back(t); }
+        QSet<QString> srcCurved;
+        for (const auto& c : src->curved) srcCurved.insert(c.id);
+        newIds.unite(edits::copyCurved(d, src->curved, atomIds, bondIds, off, srcCurved));
+        if (withSchemes) {
+            for (auto sc : src->schemes) {
+                auto remap = [&](QStringList& l) { for (auto& id : l) id = molIds.value(id); l.removeAll(QString()); };
+                sc.id = d.newId("s");
+                for (auto& st : sc.steps) {
+                    remap(st.reactants); remap(st.agents); remap(st.products); remap(st.noPlus);
+                    st.arrow = arrowIds.value(st.arrow);
+                }
+                d.schemes.push_back(sc);
+            }
+            d.pruneSchemes();
+        }
+    });
+    selected_ = newIds;
+    update();
+}
+
 void Canvas::paste() {
     const QMimeData* mime = QApplication::clipboard()->mimeData();
     if (!mime) return;
     QPointF at = mouseInside_ ? toModel(lastMouse_) : toModel(rect().center());
     if (mime->hasFormat(io::kMimeType)) {
-        auto src = io::fromJson(mime->data(io::kMimeType));
-        if (!src) return;
-        QSet<QString> newIds;
-        edit("Paste", [&](Document& d) {
-            QRectF b;
-            for (const auto& m : src->molecules) b |= m.bounds().adjusted(-0.01, -0.01, 0.01, 0.01);
-            for (const auto& a : src->arrows) b |= QRectF(a.tail(), a.head()).normalized().adjusted(-0.01, -0.01, 0.01, 0.01);
-            for (const auto& t : src->texts) b |= QRectF(t.x, t.y, 0.01, 0.01);
-            QPointF off = at - b.center();
-            QHash<QString, QString> atomIds, bondIds;
-            for (auto m : src->molecules) {
-                QHash<QString, QString> ren;
-                for (auto& a : m.atoms) ren[a.id] = d.newId("a");
-                atomIds.insert(ren);
-                m.renameAtoms(ren);
-                for (auto& bd : m.bonds) { QString nid = d.newId("b"); bondIds[bd.id] = nid; bd.id = nid; }
-                m.id = d.newId("m");
-                m.translate(off);
-                newIds.insert(m.id);
-                d.molecules.push_back(m);
-            }
-            for (auto a : src->arrows) { a.id = d.newId("r"); a.translate(off); newIds.insert(a.id); d.arrows.push_back(a); }
-            for (auto t : src->texts) { t.id = d.newId("t"); t.x += off.x(); t.y += off.y(); newIds.insert(t.id); d.texts.push_back(t); }
-            QSet<QString> srcCurved;
-            for (const auto& c : src->curved) srcCurved.insert(c.id);
-            newIds.unite(edits::copyCurved(d, src->curved, atomIds, bondIds, off, srcCurved));
-        });
-        selected_ = newIds;
-        update();
+        if (auto src = io::fromJson(mime->data(io::kMimeType))) insertDocument(*src, at, "Paste");
         return;
     }
     if (mime->hasText()) {
@@ -2218,6 +2282,14 @@ void Canvas::showContextMenu(QPointF screen) {
         menu.addAction("Swap Above / Below Text", this, [this, arrowId] {
             edit("Swap arrow text", [&](Document& d) { Arrow* x = d.arrow(arrowId); std::swap(x->above, x->below); });
         });
+        if (!a->above.isEmpty() || !a->below.isEmpty()) {
+            QAction* subs = menu.addAction("Automatic Subscripts", this, [this, arrowId] {
+                edit("Automatic subscripts", [&](Document& d) { Arrow* x = d.arrow(arrowId); x->plainText = !x->plainText; });
+            });
+            subs->setCheckable(true);
+            subs->setChecked(!a->plainText);
+            subs->setStatusTip("Off: the digits in this arrow's text stay as typed, for names such as CYP3A4");
+        }
         QAction* diff = menu.addAction("Show Bond Changes", this, [this, arrowId] { toggleBondChanges({arrowId}); });
         diff->setCheckable(true);
         diff->setChecked(showsBondChanges(arrowId));
@@ -2425,7 +2497,8 @@ QStringList Canvas::commandIds() {
     return {"structure.flipH", "structure.flipV", "structure.rotateCW", "structure.rotateCCW", "structure.rotate180",
             "structure.align", "structure.toggleStereo", "structure.toggleCarbons", "structure.expandLabels",
             "structure.collapseLabels", "copy.smiles", "copy.inchi", "copy.inchikey", "copy.mol", "copy.image",
-            "arrow.swapText", "arrow.reverse", "arrow.straighten", "arrow.nextHead", "arrow.nextLine", "arrow.bothHeads",
+            "arrow.swapText", "arrow.plainText", "arrow.reverse", "arrow.straighten", "arrow.nextHead", "arrow.nextLine",
+            "arrow.bothHeads",
             "arrow.toggleDiff", "reaction.continueRight", "reaction.continueLeft", "reaction.continueUp", "reaction.continueDown"};
 }
 
@@ -2676,6 +2749,7 @@ void Canvas::command(const QString& id) {
             for (const auto& aid : arrows) {
                 Arrow* a = d.arrow(aid);
                 if (id == "arrow.swapText") std::swap(a->above, a->below);
+                else if (id == "arrow.plainText") a->plainText = !a->plainText;
                 else if (id == "arrow.reverse") {
                     std::swap(a->x1, a->x2);
                     std::swap(a->y1, a->y2);
@@ -2897,7 +2971,7 @@ ReactionResult Canvas::applyReaction(const ReactionSpec& spec, const QString& ar
                 ov.aromaticRings[id] = an.aromaticRings;
             }
         edits::renumber(d);
-        layout::layoutSchemes(d, renderer_, ov);
+        layout::layoutSchemes(d, renderer_, ov, nullptr, orthogonalArrange_);
     }, mergeKey);
     return res;
 }

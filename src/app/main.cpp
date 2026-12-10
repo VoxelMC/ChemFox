@@ -2,6 +2,7 @@
 #include "core/chem/Chem.h"
 #include "core/commands/Edits.h"
 #include "editor/Groups.h"
+#include "io/ChemDraw.h"
 #include "io/Emf.h"
 #include "io/Export.h"
 #include "io/Native.h"
@@ -23,7 +24,7 @@
 
 namespace {
 
-// Headless figure export: ChemFox --export in out [--preset s] [--dpi n] [--arrange]
+// Headless figure export: ChemFox --export in out [--preset s] [--dpi n] [--arrange [--orthogonal]]
 int exportCli(const QCommandLineParser& cli) {
     const QStringList pos = cli.positionalArguments();
     if (pos.size() != 2) {
@@ -37,6 +38,8 @@ int exportCli(const QCommandLineParser& cli) {
     if (lower.startsWith("smiles:") || lower.startsWith("inchi=")) {
         auto mols = cd::chem::fromText(in.startsWith("smiles:", Qt::CaseInsensitive) ? in.mid(7) : in, &err);
         cd::edits::insertMolecules(doc, mols, {0, 0});
+    } else if (cd::io::isChemDrawPath(lower)) {
+        if (auto d = cd::io::loadChemDraw(in, &err)) doc = *d;
     } else if (lower.endsWith(".mol") || lower.endsWith(".sdf") || lower.endsWith(".smi")) {
         cd::edits::insertMolecules(doc, cd::io::importFile(in, &err), {0, 0});
     } else if (auto d = cd::io::loadFile(in, &err)) {
@@ -60,7 +63,7 @@ int exportCli(const QCommandLineParser& cli) {
     if (cli.isSet("arrange") || (doc.needsLayout && !doc.arrows.empty())) {
         if (doc.schemes.empty()) cd::edits::buildScheme(doc);
         else cd::edits::renumber(doc);
-        cd::layout::layoutSchemes(doc, r, ov);
+        cd::layout::layoutSchemes(doc, r, ov, nullptr, cli.isSet("orthogonal"));
     }
     bool ok = false;
     QString ext = QFileInfo(out).suffix().toLower();
@@ -136,6 +139,7 @@ int main(int argc, char** argv) {
     cli.addOption({"preset", "Style for --export (default, acs, slides, poster, dark or a user style).", "name"});
     cli.addOption({"dpi", "PNG resolution for --export.", "dpi", "300"});
     cli.addOption({"arrange", "Arrange the reaction scheme before exporting."});
+    cli.addOption({"orthogonal", "With --arrange, keep every arrow horizontal or vertical."});
     cli.process(app);
     if (cli.isSet("export")) return exportCli(cli);
 

@@ -21,6 +21,9 @@
 #include <QTabWidget>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
+#include <QPointingDevice>
+#include <QWheelEvent>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -747,4 +750,68 @@ TEST_CASE("grid snapping, duplicate, bond angle steps and preference helpers") {
     s.setValue(prefs::kDocFolder, tmp.path());
     CHECK(prefs::startFolder() == tmp.path());
     s.remove(prefs::kDocFolder);
+}
+
+TEST_CASE("trackpad: two fingers pan, pinch zooms, smart zoom toggles; the mouse wheel still zooms") {
+    testApp();
+    Driver d;
+    // A drawing to fit.
+    d.c.edit("setup", [](Document& doc) { edits::insertMolecules(doc, {*chem::fromSmiles("CCCCCC")}, {0, 0}); });
+    REQUIRE(d.c.doc().molecules.size() == 1);
+    d.c.resetZoom();
+    auto origin = [&] { return d.c.modelToScreen({0, 0}); };
+    auto scale = [&] { return d.c.modelToScreen({1, 0}).x() - d.c.modelToScreen({0, 0}).x(); };
+    const QPointF at(450, 350);
+    auto wheel = [&](QPoint pixels, QPoint angle, Qt::ScrollPhase phase, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QWheelEvent e(at, d.c.mapToGlobal(at), pixels, angle, Qt::NoButton, mods, phase, false);
+        QApplication::sendEvent(&d.c, &e);
+    };
+
+    // Two-finger scroll: pans by exactly the pixels moved, both ways, and doesn't zoom.
+    const double s0 = scale();
+    QPointF o0 = origin();
+    wheel({12, -30}, {24, -60}, Qt::ScrollUpdate);
+    CHECK(scale() == Catch::Approx(s0));
+    CHECK(origin().x() == Catch::Approx(o0.x() + 12));
+    CHECK(origin().y() == Catch::Approx(o0.y() - 30));
+    // Momentum after the fingers lift keeps panning.
+    o0 = origin();
+    wheel({0, 5}, {0, 10}, Qt::ScrollMomentum);
+    CHECK(origin().y() == Catch::Approx(o0.y() + 5));
+
+    // Ctrl+scroll on a trackpad (a pinch, on Windows) zooms.
+    wheel({0, 40}, {0, 120}, Qt::ScrollUpdate, Qt::ControlModifier);
+    CHECK(scale() > s0);
+
+    // Pinch: zooms by the gesture's value around the fingers, which stay over the same spot.
+    {
+        const double s1 = scale();
+        const QPointF under = (at - origin()) / s1;  // the model point under the fingers
+        QNativeGestureEvent g(Qt::ZoomNativeGesture, QPointingDevice::primaryPointingDevice(), 2, at, at,
+                              d.c.mapToGlobal(at), 0.5, QPointF());
+        QApplication::sendEvent(&d.c, &g);
+        CHECK(scale() == Catch::Approx(s1 * 1.5));
+        CHECK(d.c.modelToScreen(under).x() == Catch::Approx(at.x()));
+        CHECK(d.c.modelToScreen(under).y() == Catch::Approx(at.y()));
+    }
+
+    // Smart zoom: back out to the whole drawing, then in again on the spot.
+    {
+        QNativeGestureEvent g(Qt::SmartZoomNativeGesture, QPointingDevice::primaryPointingDevice(), 2, at, at,
+                              d.c.mapToGlobal(at), 0, QPointF());
+        d.c.zoomBy(3.0, at);
+        QApplication::sendEvent(&d.c, &g);
+        const double fitted = scale();
+        d.c.zoomToFit();
+        CHECK(scale() == Catch::Approx(fitted));
+        QApplication::sendEvent(&d.c, &g);
+        CHECK(scale() == Catch::Approx(fitted * 2.5));
+    }
+
+    // A plain mouse wheel (no phase, no pixels) zooms, as before.
+    {
+        const double s2 = scale();
+        wheel({}, {0, 120}, Qt::NoScrollPhase);
+        CHECK(scale() > s2);
+    }
 }

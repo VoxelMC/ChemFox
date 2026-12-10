@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE CDXML SYSTEM "http://www.cambridgesoft.com/xml/cdxml.dtd" >
+<!-- Hand-written for ChemFox's tests: arrows (one superseded by an older graphic), an arrow label
+     ChemDraw would have read as a generic nickname, a bold centred caption, an arc and a branching scheme. -->
+<CDXML BondLength="30" LabelFont="3" CaptionFont="3">
+<fonttable><font id="3" charset="iso-8859-1" name="Arial"/></fonttable>
+<page id="1" BoundingBox="0 0 540 720">
+ <fragment id="10" BoundingBox="20 100 80 100">
+  <n id="11" p="20 100"/><n id="12" p="50 100"/><n id="13" p="80 100"/>
+  <b id="14" B="11" E="12"/><b id="15" B="12" E="13"/>
+ </fragment>
+ <fragment id="20" BoundingBox="200 100 290 100">
+  <n id="21" p="200 100"/><n id="22" p="230 100"/><n id="23" p="260 100"/><n id="24" p="290 100"/>
+  <b id="25" B="21" E="22"/><b id="26" B="22" E="23"/><b id="27" B="23" E="24"/>
+ </fragment>
+ <fragment id="30" BoundingBox="200 200 260 200">
+  <n id="31" p="200 200"/><n id="32" p="230 200"/><n id="33" p="260 200" Element="8"/>
+  <b id="34" B="31" E="32"/><b id="35" B="32" E="33"/>
+ </fragment>
+ <fragment id="50" BoundingBox="130 84 152 92">
+  <n id="51" p="135 90" NodeType="GenericNickname" GenericNickname="R">
+   <t p="132 92" BoundingBox="130 84 152 92" LabelJustification="Left"><s font="3" size="10" face="1">ENZ</s></t>
+  </n>
+ </fragment>
+ <t id="60" p="50 130" BoundingBox="30 121 70 131" CaptionJustification="Center" Justification="Center"><s font="3" size="12" face="1">Propane</s></t>
+ <arrow id="70" ArrowheadHead="Full" ArrowheadType="Solid" Head3D="180 100 0" Tail3D="100 100 0"/>
+ <graphic id="71" SupersededBy="70" BoundingBox="180 100 100 100" GraphicType="Line" ArrowType="FullHead"/>
+ <arrow id="72" ArrowheadHead="Full" ArrowheadType="Solid" Head3D="180 190 0" Tail3D="100 120 0"/>
+ <arrow id="73" ArrowheadHead="HalfLeft" ArrowheadType="Solid" Head3D="400 430 0" Tail3D="430 400 0" Center3D="400 400 0" AngularSize="90"/>
+ <scheme id="80">
+  <step id="81" ReactionStepReactants="10" ReactionStepProducts="20" ReactionStepArrows="71" ReactionStepObjectsAboveArrow="50"/>
+  <step id="82" ReactionStepReactants="10" ReactionStepProducts="30" ReactionStepArrows="72"/>
+ </scheme>
+</page>
+</CDXML>

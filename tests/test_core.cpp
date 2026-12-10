@@ -8,6 +8,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include "io/Native.h"
 #include "render/Layout.h"
 #include "style/Style.h"
@@ -28,6 +29,30 @@ Molecule fromSmiles(const char* s) {
     auto m = chem::fromSmiles(s);
     REQUIRE(m.has_value());
     return *m;
+}
+
+// The polygons and polylines an SVG export draws, as point lists in the SVG's own units.
+struct SvgShapes {
+    std::vector<std::vector<QPointF>> polygons, lines;
+};
+SvgShapes svgShapes(const QByteArray& svg) {
+    SvgShapes out;
+    static const QRegularExpression re(R"re(<(polygon|polyline)[^>]*points="([^"]*)")re");
+    for (auto it = re.globalMatch(QString::fromUtf8(svg)); it.hasNext();) {
+        auto mt = it.next();
+        std::vector<QPointF> pts;
+        for (const auto& xy : mt.captured(2).split(' ', Qt::SkipEmptyParts)) {
+            const auto c = xy.split(',');
+            if (c.size() == 2) pts.emplace_back(c[0].toDouble(), c[1].toDouble());
+        }
+        (mt.captured(1) == "polygon" ? out.polygons : out.lines).push_back(pts);
+    }
+    return out;
+}
+
+// Distance from p to the infinite line through a and b.
+double distToLine(QPointF p, QPointF a, QPointF b) {
+    return std::abs(geom::cross(b - a, p - a)) / geom::len(b - a);
 }
 
 }  // namespace
@@ -290,6 +315,17 @@ TEST_CASE("markup: bold names, italic prefixes, formulas left alone where they a
     QString all;
     for (auto& r : labels::markupRuns("3 * 2")) all += r.text;
     CHECK(all == "3 * 2");
+    // Formula parsing turned off: digits stay as typed, markup still applies.
+    QString plain;
+    for (auto& r : labels::markupRuns("CYP3A4, O2", false)) {
+        CHECK(r.script == Script::Normal);
+        plain += r.text;
+    }
+    CHECK(plain == "CYP3A4, O2");
+    auto off = labels::markupRuns("*cis*-CuH2", false);
+    REQUIRE(off.size() >= 2);
+    CHECK(off[0].italic);
+    CHECK(off[0].text == "cis");
 }
 
 TEST_CASE("figure features round-trip: bent arrows, colours, text size, CXSMILES labels") {
@@ -424,6 +460,7 @@ TEST_CASE("arrow head and line styles round-trip") {
     a->bothHeads = true;
     a->line = "dotted";
     a->widthScale = 1.8;
+    a->plainText = true;
     d.molecules.push_back(fromSmiles("CC"));
     d.molecules.back().id = "mx";
     d.molecules.back().showStereo = true;
@@ -434,6 +471,7 @@ TEST_CASE("arrow head and line styles round-trip") {
     CHECK(back->arrows[0].bothHeads);
     CHECK(back->arrows[0].line == "dotted");
     CHECK(back->arrows[0].widthScale == 1.8);
+    CHECK(back->arrows[0].plainText);
     CHECK(back->molecule("mx")->showStereo);
     CHECK(back->molecule("mx")->showCarbons);
 }
@@ -509,6 +547,105 @@ TEST_CASE("arrange scheme keeps arrow directions and converging branches") {
         }
     QString dir = qEnvironmentVariable("CHEMFOX_SNAPSHOT");
     if (!dir.isEmpty()) io::renderImage(d, r, ov, 110).save(dir + "/arranged_report.png");
+}
+
+TEST_CASE("orthogonal arrange puts a scheme on a grid with direct, equal arrows") {
+    testApp();
+    // Four steps drawn loosely: one at about 35 degrees, one that doubles back, and text of very
+    // different lengths, so nothing about the drawing is already square or evenly spaced.
+    const char* figure = R"({"format":"chemdoc","version":1,"style":"acs","objects":[
+      {"id":"m1","type":"molecule","smiles":"CCO","x":0,"y":0},
+      {"id":"m2","type":"molecule","smiles":"CCCN","x":12,"y":8},
+      {"id":"m3","type":"molecule","smiles":"CCCC(=O)O","x":26,"y":8},
+      {"id":"m4","type":"molecule","smiles":"c1ccccc1C(=O)OCC","x":26,"y":20},
+      {"id":"r1","type":"arrow","x1":4,"y1":1,"x2":9,"y2":4.5,"above":"NaOH","below":"reflux, 12 h, then a long note"},
+      {"id":"r2","type":"arrow","x1":18,"y1":8,"x2":22,"y2":8,"above":"H2O"},
+      {"id":"r3","type":"arrow","x1":28,"y1":12,"x2":28,"y2":17,"above":"PCC"}]})";
+    auto loaded = io::fromJson(QByteArray(figure));
+    REQUIRE(loaded);
+    Style style = styles::resolveNamed(loaded->styleName);
+    Renderer r(style);
+    ChemOverlay ov;
+    auto prepare = [&](Document& d) {
+        for (auto& m : d.molecules) {
+            auto an = chem::analyze(m);
+            for (auto it = an.implicitH.begin(); it != an.implicitH.end(); ++it) ov.implicitH[it.key()] = it.value();
+        }
+        edits::buildScheme(d);
+    };
+    auto dirOf = [](const Document& d, const QString& id) {
+        const Arrow* a = d.arrow(id);
+        return geom::unit(a->head() - a->tail());
+    };
+
+    // As it stands, the diagonal step is tidied to the nearest 45 degrees and stays diagonal.
+    Document diag = *loaded;
+    prepare(diag);
+    layout::layoutSchemes(diag, r, ov);
+    QPointF d1 = dirOf(diag, "r1");
+    CHECK(std::abs(d1.x()) > 0.5);
+    CHECK(std::abs(d1.y()) > 0.5);
+
+    Document grid = *loaded;
+    prepare(grid);
+    layout::layoutSchemes(grid, r, ov, nullptr, true);
+    REQUIRE(grid.schemes.size() == 1);
+
+    // Every leg of every arrow runs across or down the page, corners included.
+    for (const auto& a : grid.arrows) {
+        const auto path = a.path();
+        for (size_t i = 1; i < path.size(); ++i) {
+            QPointF v = path[i] - path[i - 1];
+            INFO(a.id.toStdString() << " leg " << i);
+            CHECK((std::abs(v.x()) < 1e-6 || std::abs(v.y()) < 1e-6));
+        }
+    }
+
+    // Arrows along an axis all come out the same length, whatever their text.
+    std::map<bool, double> length;
+    for (const auto& st : grid.schemes[0].steps) {
+        const Arrow* a = grid.arrow(st.arrow);
+        REQUIRE(a);
+        if (!a->via.empty()) continue;  // a step carrying the scheme to another row spans more
+        const bool horizontal = std::abs(a->x2 - a->x1) > std::abs(a->y2 - a->y1);
+        const double len = geom::len(a->head() - a->tail());
+        INFO(st.arrow.toStdString());
+        if (length.count(horizontal)) CHECK(len == Catch::Approx(length[horizontal]).epsilon(0.001));
+        else length[horizontal] = len;
+    }
+    CHECK(length.size() == 2);  // the scheme has both a horizontal and a vertical step
+
+    // Each step's structures sit on their arrow's own centre line, which is what makes it direct.
+    for (const auto& st : grid.schemes[0].steps) {
+        const Arrow* a = grid.arrow(st.arrow);
+        if (!a->via.empty()) continue;
+        const bool horizontal = std::abs(a->x2 - a->x1) > std::abs(a->y2 - a->y1);
+        QPointF dir = dirOf(grid, st.arrow);
+        for (const auto& list : {st.reactants, st.products}) {
+            for (const auto& id : list) {
+                const Molecule* m = grid.molecule(id);
+                REQUIRE(m);
+                QRectF mr = r.moleculeRect(*m, ov) ;
+                INFO(st.arrow.toStdString() << " / " << id.toStdString());
+                if (horizontal) CHECK(mr.center().y() / style.bondLength == Catch::Approx(a->y1).epsilon(0.02));
+                else CHECK(mr.center().x() / style.bondLength == Catch::Approx(a->x1).epsilon(0.02));
+            }
+        }
+        // Products ahead of the arrow, reactants behind it.
+        for (const auto& id : st.products)
+            CHECK(geom::dot(grid.molecule(id)->center() - a->head(), dir) > 0);
+        for (const auto& id : st.reactants)
+            CHECK(geom::dot(grid.molecule(id)->center() - a->tail(), dir) < 0);
+    }
+
+    // Nothing lands on anything else.
+    for (size_t i = 0; i < grid.molecules.size(); ++i)
+        for (size_t j = i + 1; j < grid.molecules.size(); ++j) {
+            QRectF a = r.moleculeRect(grid.molecules[i], ov) | r.numberRect(grid.molecules[i], ov);
+            QRectF b = r.moleculeRect(grid.molecules[j], ov) | r.numberRect(grid.molecules[j], ov);
+            INFO(grid.molecules[i].id.toStdString() + " / " + grid.molecules[j].id.toStdString());
+            CHECK_FALSE(a.intersects(b));
+        }
 }
 
 TEST_CASE("text distances from arrows and structures are style settings") {
@@ -765,4 +902,74 @@ TEST_CASE("labels: charges keep clear of bonds; group labels colour only their e
     CHECK(L3.restColor == st.textColor);
     CHECK(L3.color != st.textColor);
     CHECK(L3.anchorRight - L3.anchorLeft < r.runsWidth({{"OMe"}}, r.labelFont()) * 0.6);
+}
+
+TEST_CASE("bond geometry: wedges and centred double bonds meet their neighbours cleanly") {
+    testApp();
+    Style st = styles::resolveNamed("default");
+    Renderer r(st);
+    const QPointF up(std::cos(-M_PI / 3), std::sin(-M_PI / 3));  // 120 degrees from the wedge
+
+    SECTION("a wedge's wide end lies along the next bond, not square across its own") {
+        Molecule m = fromSmiles("CCC");
+        m.atoms[0].setPos({0, 0});
+        m.atoms[1].setPos({1, 0});
+        m.atoms[2].setPos(QPointF(1, 0) + up);
+        for (auto& b : m.bonds)
+            if (b.has(m.atoms[0].id)) { b.a = m.atoms[0].id; b.b = m.atoms[1].id; b.stereo = BondStereo::Wedge; }
+        Document d;
+        edits::insertMolecules(d, {m}, {0, 0});
+        const SvgShapes sh = svgShapes(io::svgBytes(d, r, ChemOverlay{}));
+        REQUIRE(sh.polygons.size() == 1);
+        REQUIRE(sh.lines.size() == 1);
+        const auto& line = sh.lines[0];
+        const double scale = geom::len(line[1] - line[0]) / st.bondLength;
+        // Two vertices make the narrow tip, a bond length away; every other vertex sits on the other bond's stroke,
+        // so the wide end lies flush along it.
+        const auto& poly = sh.polygons[0];
+        CHECK(poly.size() > 4);
+        int tip = 0;
+        for (const auto& q : poly) {
+            const double dist = distToLine(q, line[0], line[1]);
+            if (dist > st.bondLength * scale * 0.5) ++tip;
+            else CHECK(dist <= (st.lineWidth / 2) * scale + 1e-3);
+        }
+        CHECK(tip == 2);
+    }
+
+    SECTION("a centred C=O is symmetric on a slanted bond and meets both bonds at the carbon") {
+        Molecule m = fromSmiles("CC(C)=O");  // atoms: C, C, C, O
+        const QPointF c(0, 0);
+        m.atoms[1].setPos(c);
+        m.atoms[3].setPos(c + QPointF(std::cos(-M_PI / 6), std::sin(-M_PI / 6)));
+        m.atoms[0].setPos(c + QPointF(std::cos(7 * M_PI / 6), std::sin(7 * M_PI / 6)));
+        m.atoms[2].setPos(c + QPointF(0, 1));
+        Document d;
+        edits::insertMolecules(d, {m}, {0, 0});
+        const SvgShapes sh = svgShapes(io::svgBytes(d, r, ChemOverlay{}));
+        REQUIRE(sh.lines.size() == 4);
+        // The two methyl bonds are the full bond length; the C=O lines are the two parallel to each other.
+        std::vector<std::vector<QPointF>> methyl, carbonyl;
+        const QPointF dirO = geom::unit(QPointF(std::cos(-M_PI / 6), std::sin(-M_PI / 6)));
+        for (const auto& l : sh.lines)
+            (std::abs(geom::cross(geom::unit(l[1] - l[0]), dirO)) < 1e-3 ? carbonyl : methyl).push_back(l);
+        REQUIRE(carbonyl.size() == 2);
+        REQUIRE(methyl.size() == 2);
+        auto alongEnd = [&](const std::vector<QPointF>& l) {
+            return std::max(geom::dot(l[0], dirO), geom::dot(l[1], dirO));
+        };
+        auto alongStart = [&](const std::vector<QPointF>& l) {
+            return std::min(geom::dot(l[0], dirO), geom::dot(l[1], dirO));
+        };
+        CHECK(alongEnd(carbonyl[0]) == Approx(alongEnd(carbonyl[1])).margin(1e-3));
+        // At the carbon each line ends on one of the methyl bonds.
+        for (const auto& l : carbonyl) {
+            const QPointF start = geom::dot(l[0], dirO) < geom::dot(l[1], dirO) ? l[0] : l[1];
+            double nearest = 1e9;
+            for (const auto& mb : methyl) nearest = std::min(nearest, distToLine(start, mb[0], mb[1]));
+            CHECK(nearest < 1e-3);
+        }
+        // The methyls sit symmetrically about the C=O, so the two lines start level too.
+        CHECK(alongStart(carbonyl[0]) == Approx(alongStart(carbonyl[1])).margin(1e-3));
+    }
 }
