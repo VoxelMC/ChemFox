@@ -90,6 +90,9 @@ struct Arrow {
     QString line;                            // "", "dashed", "dotted"
     double widthScale = 1.0;                 // line weight relative to the style (thin 0.6, thick 1.8)
     bool hideLetter = false;                 // no step letter on this arrow even when the document shows them
+    // Keep the digits in `above`/`below` as typed instead of subscripting formulas, for names that
+    // only look like formulas: enzymes (CYP3A4, ADH1), ligands (dppf2) and catalyst codes.
+    bool plainText = false;
     QPointF tail() const { return {x1, y1}; }
     QPointF head() const { return {x2, y2}; }
     std::vector<QPointF> path() const {

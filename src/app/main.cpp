@@ -24,7 +24,7 @@
 
 namespace {
 
-// Headless figure export: ChemFox --export in out [--preset s] [--dpi n] [--arrange]
+// Headless figure export: ChemFox --export in out [--preset s] [--dpi n] [--arrange [--orthogonal]]
 int exportCli(const QCommandLineParser& cli) {
     const QStringList pos = cli.positionalArguments();
     if (pos.size() != 2) {
@@ -63,7 +63,7 @@ int exportCli(const QCommandLineParser& cli) {
     if (cli.isSet("arrange") || (doc.needsLayout && !doc.arrows.empty())) {
         if (doc.schemes.empty()) cd::edits::buildScheme(doc);
         else cd::edits::renumber(doc);
-        cd::layout::layoutSchemes(doc, r, ov);
+        cd::layout::layoutSchemes(doc, r, ov, nullptr, cli.isSet("orthogonal"));
     }
     bool ok = false;
     QString ext = QFileInfo(out).suffix().toLower();
@@ -139,6 +139,7 @@ int main(int argc, char** argv) {
     cli.addOption({"preset", "Style for --export (default, acs, slides, poster, dark or a user style).", "name"});
     cli.addOption({"dpi", "PNG resolution for --export.", "dpi", "300"});
     cli.addOption({"arrange", "Arrange the reaction scheme before exporting."});
+    cli.addOption({"orthogonal", "With --arrange, keep every arrow horizontal or vertical."});
     cli.process(app);
     if (cli.isSet("export")) return exportCli(cli);
 

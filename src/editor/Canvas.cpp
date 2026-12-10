@@ -61,7 +61,7 @@ void Canvas::setDocument(const Document& d) {
         if (!doc_.arrows.empty()) {
             if (doc_.schemes.empty()) edits::buildScheme(doc_);
             else edits::renumber(doc_);
-            layout::layoutSchemes(doc_, renderer_, overlay_);
+            layout::layoutSchemes(doc_, renderer_, overlay_, nullptr, orthogonalArrange_);
         }
     }
     documentReplaced();
@@ -1558,21 +1558,27 @@ void Canvas::editArrow(const QString& arrowId) {
     form->addRow("Kind:", kind);
     form->addRow("Above:", above);
     form->addRow("Below:", below);
-    auto* hint = new QLabel("Formulas are subscripted automatically (H2O → H₂O). One item per line.");
+    auto* formulas = new QCheckBox("Subscript formulas automatically (H2O → H₂O)");
+    formulas->setChecked(!a->plainText);
+    formulas->setToolTip("Off: the digits stay as typed, for names that only look like formulas — enzymes "
+                         "(CYP3A4, ADH1), ligands and catalyst codes");
+    auto* hint = new QLabel("One item per line. **bold** and *italic* work either way.");
     hint->setStyleSheet("color: gray");
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     auto* lay = new QVBoxLayout(&dlg);
     lay->addLayout(form);
+    lay->addWidget(formulas);
     lay->addWidget(hint);
     lay->addWidget(buttons);
     dlg.resize(420, 0);
     if (dlg.exec() != QDialog::Accepted) return;
     ArrowKind k = ArrowKind(kind->currentIndex());
     QString ab = above->toPlainText().trimmed(), be = below->toPlainText().trimmed();
+    const bool plain = !formulas->isChecked();
     edit("Arrow", [&](Document& d) {
-        if (Arrow* x = d.arrow(arrowId)) { x->kind = k; x->above = ab; x->below = be; }
+        if (Arrow* x = d.arrow(arrowId)) { x->kind = k; x->above = ab; x->below = be; x->plainText = plain; }
     });
 }
 
@@ -1667,9 +1673,10 @@ void Canvas::arrangeScheme() {
     }
     edit(only.isEmpty() ? "Arrange scheme" : "Arrange selection", [&](Document& d) {
         edits::buildScheme(d);
-        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only);
+        layout::layoutSchemes(d, renderer_, overlay_, only.isEmpty() ? nullptr : &only, orthogonalArrange_);
     });
     if (!only.isEmpty()) emit status("Arranged the selected part; everything else was left where it was.");
+    else if (orthogonalArrange_) emit status("Arranged on a grid: every arrow runs across or down the page.");
 }
 
 std::vector<Step> Canvas::inferredSteps() const {
@@ -2275,6 +2282,14 @@ void Canvas::showContextMenu(QPointF screen) {
         menu.addAction("Swap Above / Below Text", this, [this, arrowId] {
             edit("Swap arrow text", [&](Document& d) { Arrow* x = d.arrow(arrowId); std::swap(x->above, x->below); });
         });
+        if (!a->above.isEmpty() || !a->below.isEmpty()) {
+            QAction* subs = menu.addAction("Automatic Subscripts", this, [this, arrowId] {
+                edit("Automatic subscripts", [&](Document& d) { Arrow* x = d.arrow(arrowId); x->plainText = !x->plainText; });
+            });
+            subs->setCheckable(true);
+            subs->setChecked(!a->plainText);
+            subs->setStatusTip("Off: the digits in this arrow's text stay as typed, for names such as CYP3A4");
+        }
         QAction* diff = menu.addAction("Show Bond Changes", this, [this, arrowId] { toggleBondChanges({arrowId}); });
         diff->setCheckable(true);
         diff->setChecked(showsBondChanges(arrowId));
@@ -2482,7 +2497,8 @@ QStringList Canvas::commandIds() {
     return {"structure.flipH", "structure.flipV", "structure.rotateCW", "structure.rotateCCW", "structure.rotate180",
             "structure.align", "structure.toggleStereo", "structure.toggleCarbons", "structure.expandLabels",
             "structure.collapseLabels", "copy.smiles", "copy.inchi", "copy.inchikey", "copy.mol", "copy.image",
-            "arrow.swapText", "arrow.reverse", "arrow.straighten", "arrow.nextHead", "arrow.nextLine", "arrow.bothHeads",
+            "arrow.swapText", "arrow.plainText", "arrow.reverse", "arrow.straighten", "arrow.nextHead", "arrow.nextLine",
+            "arrow.bothHeads",
             "arrow.toggleDiff", "reaction.continueRight", "reaction.continueLeft", "reaction.continueUp", "reaction.continueDown"};
 }
 
@@ -2733,6 +2749,7 @@ void Canvas::command(const QString& id) {
             for (const auto& aid : arrows) {
                 Arrow* a = d.arrow(aid);
                 if (id == "arrow.swapText") std::swap(a->above, a->below);
+                else if (id == "arrow.plainText") a->plainText = !a->plainText;
                 else if (id == "arrow.reverse") {
                     std::swap(a->x1, a->x2);
                     std::swap(a->y1, a->y2);
@@ -2954,7 +2971,7 @@ ReactionResult Canvas::applyReaction(const ReactionSpec& spec, const QString& ar
                 ov.aromaticRings[id] = an.aromaticRings;
             }
         edits::renumber(d);
-        layout::layoutSchemes(d, renderer_, ov);
+        layout::layoutSchemes(d, renderer_, ov, nullptr, orthogonalArrange_);
     }, mergeKey);
     return res;
 }

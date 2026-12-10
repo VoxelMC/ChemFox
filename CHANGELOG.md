@@ -10,7 +10,7 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-09
+## [0.4.0] - 2026-12-10
 
 ### Added
 - ChemDraw import (#6): File → Open and File → Import Structure read binary `.cdx` and XML `.cdxml` files, keeping
@@ -21,9 +21,20 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
   chemistry come in as text. Colours, fonts, boxes, brackets and other shapes are not read, and electron-pushing
   arrows aren't attached to their atoms. A ChemDraw file opens as a new untitled drawing, so saving never writes over
   it. On macOS, ChemFox appears under Open With for ChemDraw files.
+- Automatic subscripts can be turned off for an arrow's text, for names that only look like formulas — enzymes
+  (CYP3A4, ADH1), ligands and catalyst codes, which used to come out as CYP₃A₄ unless the whole line was made bold.
+  The arrow dialog has a "Subscript formulas automatically" box, the arrow's right-click menu and Reaction → Arrow
+  have Automatic Subscripts, and the setting is saved per arrow in `.cmfx`. **bold** and *italic* work either way.
 - Trackpad gestures (#25): two-finger scrolling pans the canvas and a pinch zooms around your fingers, without
   changing any setting. On a Mac trackpad, a two-finger double tap zooms in on the spot, and again zooms back out to
   the whole drawing. The "Scroll wheel pans" preference now only affects mouse wheels.
+- Arrange Scheme can lay a scheme out on a grid, with no diagonal arrows: Reaction → Orthogonal Arrows, or
+  Preferences → Canvas. Each step's structures take a cell of a lattice and each arrow runs from one cell's edge to
+  the next, so every arrow across the page is the same length, every arrow down it likewise, and each one meets its
+  structures on the row's or column's own centre line — however long its reagents and conditions are. A step that
+  carries the scheme on to another row leaves its row, crosses the gap between the rows and comes back in, with
+  square corners. Captions, loose structures and hand-drawn connectors travel with the structure they were drawn
+  beside. `--export --arrange` takes a matching `--orthogonal`.
 
 ### Changed
 - The hints in the status bar now read as keycaps in rounded boxes, one box per action, with a bold title in front:
