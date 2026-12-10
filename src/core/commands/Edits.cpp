@@ -59,7 +59,10 @@ QString atomNear(Document& d, QPointF p, const Molecule* m = nullptr) {
 }
 
 // Move everything from molecule `from` into `into`; returns the merged molecule's id.
-QString merge(Document& d, const QString& into, const QString& from) {
+// The ids come in by value on purpose: callers pass `someMolecule->id`, and dropping `from`
+// out of `d.molecules` below shuffles the molecules left, so a reference would be left
+// pointing at a different molecule's id, or at one that has been moved out of.
+QString merge(Document& d, QString into, QString from) {
     if (into == from) return into;
     Molecule* a = d.molecule(into);
     Molecule* b = d.molecule(from);
@@ -569,7 +572,7 @@ void flipBond(Document& d, const QString& bondId) {
     }
 }
 
-void splitFragments(Document& d, const QString& molId) {
+void splitFragments(Document& d, QString molId) {
     Molecule* m = d.molecule(molId);
     if (!m) return;
     if (m->atoms.empty()) {
