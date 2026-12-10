@@ -10,6 +10,8 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-10
+
 ### Fixed
 - ChemFox no longer crashes when a bond is drawn between two separate structures. Dragging from an atom of the
   newer structure onto an atom of the older one joined them in a way that could leave the merged structure
