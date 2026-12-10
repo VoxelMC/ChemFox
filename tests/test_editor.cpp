@@ -857,3 +857,30 @@ TEST_CASE("trackpad: two fingers pan, pinch zooms, smart zoom toggles; the mouse
         CHECK(scale() > s2);
     }
 }
+
+TEST_CASE("dragging a bond between two structures links them, drawn either way round") {
+    testApp();
+    Driver d;
+    // Two separate structures. Dragging from an atom of one onto an atom of the other
+    // joins them into a single structure, whichever of the two the drag starts from.
+    for (bool backwards : {false, true}) {
+        Document doc;
+        QString left = edits::addAtom(doc, {6, 6});
+        QString right = edits::addAtom(doc, {11, 6});
+        d.c.setDocument(doc);
+        const Molecule* ml = d.c.doc().moleculeOfAtom(left);
+        const Molecule* mr = d.c.doc().moleculeOfAtom(right);
+        REQUIRE(ml != nullptr);
+        REQUIRE(mr != nullptr);
+        REQUIRE(d.c.doc().molecules.size() == 2);
+        const QPointF from = d.c.modelToScreen(ml->atom(left)->pos());
+        const QPointF to = d.c.modelToScreen(mr->atom(right)->pos());
+        d.drag(backwards ? to : from, backwards ? from : to);
+
+        REQUIRE(d.c.doc().molecules.size() == 1);
+        const Molecule& m = d.c.doc().molecules[0];
+        CHECK(m.atoms.size() == 2);
+        REQUIRE(m.bonds.size() == 1);
+        CHECK(m.bondBetween(left, right) != nullptr);
+    }
+}

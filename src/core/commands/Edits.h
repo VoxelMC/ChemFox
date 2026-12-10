@@ -99,7 +99,9 @@ std::vector<Molecule> orientationVariants(const Molecule& m);
 // Collapse an expanded abbreviation back to its label atom.
 void contractGroup(Document& d, const QString& molId, const QString& anchorId);
 // Split molecules into connected components (largest keeps the id and number).
-void splitFragments(Document& d, const QString& molId);
+// `molId` by value: callers pass `someMolecule->id`, and an empty molecule is dropped
+// from `d.molecules` here, which moves the molecules that follow it.
+void splitFragments(Document& d, QString molId);
 
 // --- schemes -----------------------------------------------------------------
 // Build one scheme from the spatial arrangement: rows of reactants -> arrow -> products,

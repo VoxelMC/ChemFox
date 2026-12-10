@@ -973,3 +973,42 @@ TEST_CASE("bond geometry: wedges and centred double bonds meet their neighbours 
         CHECK(alongStart(carbonyl[0]) == Approx(alongStart(carbonyl[1])).margin(1e-3));
     }
 }
+
+TEST_CASE("bonding two atoms merges their structures whichever way the bond is drawn") {
+    // The target structure may sit before or after the starting one in the document.
+    // Both orders must land one merged structure with the new bond in it.
+    for (bool targetFirst : {false, true}) {
+        Document d;
+        QString early = edits::addAtom(d, {2, 2});
+        QString late = edits::addAtom(d, {6, 2});
+        const QString from = targetFirst ? late : early;
+        const QString to = targetFirst ? early : late;
+        QString bond = edits::bondAtoms(d, from, to, 1);
+        CHECK_FALSE(bond.isEmpty());
+        REQUIRE(d.molecules.size() == 1);
+        const Molecule& m = d.molecules[0];
+        CHECK(m.atoms.size() == 2);
+        REQUIRE(m.bonds.size() == 1);
+        CHECK(m.bondBetween(from, to) != nullptr);
+        CHECK(d.moleculeOfBond(bond) != nullptr);
+    }
+}
+
+TEST_CASE("bonding across structures leaves the others alone") {
+    // With a third structure in the document, the bond must go into the merged structure,
+    // and the bystander must survive untouched.
+    Document d;
+    QString a = edits::addAtom(d, {2, 2});
+    QString b = edits::addAtom(d, {6, 2});
+    QString c = edits::addAtom(d, {10, 2});
+    const QString bystander = d.moleculeOfAtom(c)->id;
+    QString bond = edits::bondAtoms(d, b, a, 1);
+    CHECK_FALSE(bond.isEmpty());
+    REQUIRE(d.molecules.size() == 2);
+    CHECK(d.molecule(bystander) != nullptr);
+    const Molecule* m = d.moleculeOfBond(bond);
+    REQUIRE(m != nullptr);
+    CHECK(m->id != bystander);
+    CHECK(m->atoms.size() == 2);
+    CHECK(d.moleculeOfAtom(c)->atoms.size() == 1);
+}

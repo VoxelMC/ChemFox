@@ -11,6 +11,9 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 ## [Unreleased]
 
 ### Fixed
+- ChemFox no longer crashes when a bond is drawn between two separate structures. Dragging from an atom of the
+  newer structure onto an atom of the older one joined them in a way that could leave the merged structure
+  unreachable; with a third structure on the page the new bond could also end up in the wrong one.
 - On macOS the status-bar hints named the wrong keys: they read Ctrl and Alt where ChemFox actually wants ⌘ and
   ⌥, so the hint for moving a single atom (⌘+⌥+drag) pointed at the Mac's own Control key. The keycaps and the
   hint's tooltip now both name the keys as they are on the keyboard in front of you.
