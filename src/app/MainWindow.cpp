@@ -339,6 +339,14 @@ void MainWindow::buildMenus() {
     auto* rxn = menuBar()->addMenu("&Reaction");
     reactionMenu_ = rxn;
     rxn->addAction("&Arrange Scheme", QKeySequence("Ctrl+Shift+A"), canvas_, &Canvas::arrangeScheme);
+    orthogonalAction_ = rxn->addAction("&Orthogonal Arrows");
+    orthogonalAction_->setCheckable(true);
+    orthogonalAction_->setStatusTip("Arrange Scheme rounds every arrow to horizontal or vertical, so the scheme "
+                                    "comes out on a grid with no diagonal arrows");
+    connect(orthogonalAction_, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(prefs::kOrthogonalArrange, on);
+        applyPreferences();
+    });
     rxn->addAction("A&lign Products to Reactants", QKeySequence("Ctrl+Shift+L"), canvas_, &Canvas::alignAllProducts)
         ->setStatusTip("Redraw each product so the part it shares with its reactant matches (selection only, if any)");
     rxn->addAction("&Number Compounds", QKeySequence("Ctrl+Shift+N"), canvas_, &Canvas::numberCompounds);
@@ -752,6 +760,11 @@ void MainWindow::applyPreferences() {
     geom::setDefaultSnapStep((s.value(prefs::kBondStep, 30).toInt() == 15 ? 15 : 30) * M_PI / 180.0);
     canvas_->setGrid(s.value(prefs::kShowGrid, false).toBool(), s.value(prefs::kSnapGrid, false).toBool(),
                      s.value(prefs::kGridSize, 0.5).toDouble());
+    canvas_->setOrthogonalArrange(s.value(prefs::kOrthogonalArrange, false).toBool());
+    if (orthogonalAction_) {
+        QSignalBlocker block(orthogonalAction_);
+        orthogonalAction_->setChecked(canvas_->orthogonalArrange());
+    }
     for (auto [act, on] : {std::pair{pageGuideAction_, s.value(prefs::kPageGuide, false).toBool()},
                            std::pair{gridAction_, canvas_->showsGrid()}, std::pair{snapGridAction_, canvas_->snapsToGrid()}}) {
         if (!act) continue;

@@ -76,6 +76,7 @@ private:
     QMenu* viewMenuDocks_ = nullptr;
     QMenu* reactionMenu_ = nullptr;
     QAction* mapModeAction_ = nullptr;
+    QAction* orthogonalAction_ = nullptr;
     QAction* autoUpdateAction_ = nullptr;
     QAction* pageGuideAction_ = nullptr;
     QAction* gridAction_ = nullptr;
