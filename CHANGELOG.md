@@ -10,6 +10,11 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+### Fixed
+- On macOS the status-bar hints named the wrong keys: they read Ctrl and Alt where ChemFox actually wants ⌘ and
+  ⌥, so the hint for moving a single atom (⌘+⌥+drag) pointed at the Mac's own Control key. The keycaps and the
+  hint's tooltip now both name the keys as they are on the keyboard in front of you.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
