@@ -14,13 +14,39 @@ const QString kChipSep = QString::fromUtf8(" · ");
 
 bool hasMarkup(const QString& s) { return s.contains('[') || s.contains('{'); }
 
-// Key names as they read on a keyboard.
+// Key names as they read on a keyboard. Qt maps Ctrl to ⌘ and Alt to ⌥ on macOS, so a hint written
+// as [Ctrl]+[Alt] has to say so there: a Mac has its own Control key, and it isn't the one meant.
 QString keyLabel(const QString& k) {
+#ifdef Q_OS_MACOS
+    if (k == "Ctrl") return QString::fromUtf8("⌘");
+    if (k == "Alt") return QString::fromUtf8("⌥");
+    if (k == "Shift") return QString::fromUtf8("⇧");
+#else
     if (k == "Shift") return QString::fromUtf8("⇧ Shift");
+#endif
     if (k == "Enter") return QString::fromUtf8("↵ Enter");
     if (k == "Tab") return QString::fromUtf8("⇥ Tab");
     if (k == "Delete") return "Del";
     return k;
+}
+
+// The hint without its markup, for a plain line and for the tooltip. Keys read as their labels, so the
+// tooltip names the same keys the keycaps do rather than the markup's spelling.
+QString plainText(const QString& s) {
+    QString out;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s[i];
+        const QChar close = c == '[' ? ']' : c == '{' ? '}' : QChar();
+        const int j = close.isNull() ? -1 : s.indexOf(close, i + 1);
+        if (j > i) {
+            const QString tok = s.mid(i + 1, j - i - 1);
+            out += c == '[' ? keyLabel(tok) : tok;
+            i = j;
+        } else {
+            out += c;
+        }
+    }
+    return out;
 }
 
 // "[1] [2]+{drag} text" → keycaps, plus signs, mouse icons and text pieces of the given style.
@@ -222,9 +248,7 @@ HintBar::Hint HintBar::parse(const QString& text) {
             tokenize(seg, Piece::Action, c.pieces);
         }
         if (!c.pieces.isEmpty()) h.chips.push_back(c);
-        QString pl = seg;
-        pl.remove('[').remove(']').remove('{').remove('}');
-        plainParts << pl.trimmed();
+        plainParts << plainText(seg).trimmed();
     }
     h.plain = (h.title.isEmpty() ? QString() : h.title + kTitleSep) + plainParts.join(kChipSep);
     return h;

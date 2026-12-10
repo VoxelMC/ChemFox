@@ -69,7 +69,6 @@ jobs:
       - name: Build, test, bundle and make the .dmg
         env:
           CHEMFOX_REPO_URL: https://github.com/${{ github.repository }}
-          CHEMFOX_TESTS_WARN_ONLY: "1"   # first Mac builds: still produce the .dmg if a test fails
         run: |
           chmod +x packaging/macos/build-mac.sh
           packaging/macos/build-mac.sh "$CONDA_PREFIX"

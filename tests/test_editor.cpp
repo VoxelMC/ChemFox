@@ -3,6 +3,7 @@
 #include "app.h"
 #include "editor/Keymap.h"
 #include "core/model/Geometry.h"
+#include "app/HintBar.h"
 #include "app/Shortcuts.h"
 #include "app/Preferences.h"
 #include "style/Style.h"
@@ -752,6 +753,47 @@ TEST_CASE("grid snapping, duplicate, bond angle steps and preference helpers") {
     s.remove(prefs::kDocFolder);
 }
 
+TEST_CASE("hovering an atom hints how to move it, in the tooltip and with this platform's keys") {
+    testApp();
+    Driver d;
+    QString hint;
+    QObject::connect(&d.c, &Canvas::status, &d.c, [&](const QString& s) { hint = s; });
+
+    Document doc;
+    QString a = edits::addAtom(doc, {6, 6});
+    d.c.setDocument(doc);
+    d.move(d.atomPos(*d.mol().atom(a)));
+    REQUIRE_FALSE(hint.isEmpty());
+    CHECK(hint.startsWith("Atom "));
+    // The gesture that moves a single atom is in the hint, not just in the guide.
+    CHECK(hint.contains("move it"));
+    CHECK(hint.contains("{drag}"));
+
+    // The status bar shows the hint as keycaps and puts the whole of it in its tooltip, so the
+    // move gesture is readable even when the window is too narrow to draw every chip.
+    HintBar bar;
+    bar.setText(hint);
+    const QString tip = bar.toolTip();
+    REQUIRE_FALSE(tip.isEmpty());
+    CHECK(tip.contains("move it"));
+    CHECK_FALSE(tip.contains('['));
+    CHECK_FALSE(tip.contains('{'));
+
+    // Qt maps Ctrl to Cmd and Alt to Option on macOS, so the keycaps and the tooltip must name
+    // those keys there instead of repeating the markup's spelling.
+    const HintBar::Hint parsed = HintBar::parse(hint);
+    CHECK(parsed.plain == tip);
+#ifdef Q_OS_MACOS
+    CHECK(tip.contains(QString::fromUtf8("⌘")));
+    CHECK(tip.contains(QString::fromUtf8("⌥")));
+    CHECK_FALSE(tip.contains("Ctrl"));
+    CHECK_FALSE(tip.contains("Alt"));
+#else
+    CHECK(tip.contains("Ctrl"));
+    CHECK(tip.contains("Alt"));
+#endif
+}
+
 TEST_CASE("trackpad: two fingers pan, pinch zooms, smart zoom toggles; the mouse wheel still zooms") {
     testApp();
     Driver d;
@@ -813,5 +855,32 @@ TEST_CASE("trackpad: two fingers pan, pinch zooms, smart zoom toggles; the mouse
         const double s2 = scale();
         wheel({}, {0, 120}, Qt::NoScrollPhase);
         CHECK(scale() > s2);
+    }
+}
+
+TEST_CASE("dragging a bond between two structures links them, drawn either way round") {
+    testApp();
+    Driver d;
+    // Two separate structures. Dragging from an atom of one onto an atom of the other
+    // joins them into a single structure, whichever of the two the drag starts from.
+    for (bool backwards : {false, true}) {
+        Document doc;
+        QString left = edits::addAtom(doc, {6, 6});
+        QString right = edits::addAtom(doc, {11, 6});
+        d.c.setDocument(doc);
+        const Molecule* ml = d.c.doc().moleculeOfAtom(left);
+        const Molecule* mr = d.c.doc().moleculeOfAtom(right);
+        REQUIRE(ml != nullptr);
+        REQUIRE(mr != nullptr);
+        REQUIRE(d.c.doc().molecules.size() == 2);
+        const QPointF from = d.c.modelToScreen(ml->atom(left)->pos());
+        const QPointF to = d.c.modelToScreen(mr->atom(right)->pos());
+        d.drag(backwards ? to : from, backwards ? from : to);
+
+        REQUIRE(d.c.doc().molecules.size() == 1);
+        const Molecule& m = d.c.doc().molecules[0];
+        CHECK(m.atoms.size() == 2);
+        REQUIRE(m.bonds.size() == 1);
+        CHECK(m.bondBetween(left, right) != nullptr);
     }
 }
