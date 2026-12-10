@@ -359,6 +359,9 @@ void MainWindow::buildMenus() {
     mapModeAction_ = mapMode;
     auto* arrowMenu = rxn->addMenu("A&rrow");
     cmd(arrowMenu, "Swap Above / Below Text", "arrow.swapText");
+    cmd(arrowMenu, "Automatic Subscripts On / Off", "arrow.plainText")
+        ->setStatusTip("Off: the digits in the arrow's text stay as typed, for names that only look like formulas "
+                       "— enzymes (CYP3A4, ADH1), ligands and catalyst codes");
     cmd(arrowMenu, "Reverse Direction", "arrow.reverse");
     cmd(arrowMenu, "Straighten (Remove Corners)", "arrow.straighten");
     cmd(arrowMenu, "Next Head Style", "arrow.nextHead");
