@@ -9,9 +9,10 @@
 
 namespace cd::io {
 
-// Version 2 added mechanism arrows and lone pairs. A document that uses neither is still written
-// as version 1, so older ChemFox versions keep opening it.
-constexpr int kFormatVersion = 2;
+// Version 2 added mechanism arrows and lone pairs; version 3 brackets, dashed and resonance bonds
+// and hand-set hydrogen counts. A document is written as the oldest version that can hold it, so
+// older ChemFox versions keep opening files that use none of this.
+constexpr int kFormatVersion = 3;
 
 // `withSmiles` regenerates each molecule's SMILES so other tools can read the chemistry.
 QJsonObject toJsonObject(const Document& d, bool withSmiles = true);

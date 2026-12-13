@@ -27,6 +27,9 @@ QString keyLabel(const QString& k) {
     if (k == "Enter") return QString::fromUtf8("↵ Enter");
     if (k == "Tab") return QString::fromUtf8("⇥ Tab");
     if (k == "Delete") return "Del";
+    // The bracket keys can't be written as [ ] in the markup: the tokenizer reads those as its own.
+    if (k == "LBracket") return "[";
+    if (k == "RBracket") return "]";
     return k;
 }
 

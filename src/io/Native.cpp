@@ -73,6 +73,7 @@ CurvedEnd curvedEndFrom(const QJsonObject& o) {
 const std::vector<std::function<void(QJsonObject&)>>& migrations() {
     static const std::vector<std::function<void(QJsonObject&)>> m = {
         [](QJsonObject&) {},  // 1 -> 2: mechanism arrows and lone pairs were added; nothing to convert
+        [](QJsonObject&) {},  // 2 -> 3: brackets, dashed/resonance bonds and hydrogen counts; nothing to convert
     };
     return m;
 }
@@ -95,6 +96,7 @@ bool migrate(QJsonObject& o, QString* error) {
 QJsonObject toJsonObject(const Document& d, bool withSmiles) {
     QJsonArray objects;
     bool needsV2 = !d.curved.empty();
+    bool needsV3 = !d.brackets.empty();
     for (const auto& m : d.molecules) {
         QJsonObject mo{{"id", m.id}, {"type", "molecule"}};
         if (!m.number.isEmpty()) mo["number"] = m.number;
@@ -112,11 +114,13 @@ QJsonObject toJsonObject(const Document& d, bool withSmiles) {
             if (a.map) ao["map"] = a.map;
             if (a.isotope) ao["isotope"] = a.isotope;
             if (a.lonePairs) { ao["lonePairs"] = a.lonePairs; needsV2 = true; }
+            if (a.hCount >= 0) { ao["hCount"] = a.hCount; needsV3 = true; }
             atoms.append(ao);
         }
         for (const auto& b : m.bonds) {
             QJsonObject bo{{"id", b.id}, {"a", b.a}, {"b", b.b}, {"order", b.order}, {"stereo", stereoName(b.stereo)}};
             if (b.dbpos != DbPos::Auto) bo["dbpos"] = dbposName(b.dbpos);
+            if (b.line != BondLine::Plain) { bo["line"] = bondLineName(b.line); needsV3 = true; }
             bonds.append(bo);
         }
         mo["atoms"] = atoms;
@@ -154,6 +158,15 @@ QJsonObject toJsonObject(const Document& d, bool withSmiles) {
         if (!t.align.isEmpty()) to["align"] = t.align;
         objects.append(to);
     }
+    for (const auto& b : d.brackets) {
+        QJsonObject bo{{"id", b.id}, {"type", "brackets"}, {"x1", round4(b.x1)}, {"y1", round4(b.y1)},
+                       {"x2", round4(b.x2)}, {"y2", round4(b.y2)}};
+        if (b.kind != "square") bo["kind"] = b.kind;
+        if (!b.label.isEmpty()) bo["label"] = b.label;
+        if (!b.sub.isEmpty()) bo["sub"] = b.sub;
+        if (!b.color.isEmpty()) bo["color"] = b.color;
+        objects.append(bo);
+    }
     for (const auto& c : d.curved) {
         QJsonObject co{{"id", c.id}, {"type", "mechanism"}, {"from", curvedEnd(c.from)}, {"to", curvedEnd(c.to)}};
         if (c.half) co["head"] = "half";
@@ -178,7 +191,7 @@ QJsonObject toJsonObject(const Document& d, bool withSmiles) {
         objects.append(QJsonObject{{"id", s.id}, {"type", "scheme"}, {"steps", steps}});
     }
 
-    QJsonObject root{{"format", "chemfox"}, {"version", needsV2 ? kFormatVersion : 1}, {"style", d.styleName}, {"objects", objects}};
+    QJsonObject root{{"format", "chemfox"}, {"version", needsV3 ? 3 : needsV2 ? 2 : 1}, {"style", d.styleName}, {"objects", objects}};
     if (!d.styleText.isEmpty()) root["styleText"] = d.styleText;
     if (d.stepLetters) root["stepLetters"] = true;
     if (d.showMaps) root["showMaps"] = true;
@@ -251,6 +264,7 @@ std::optional<Document> fromJsonObject(QJsonObject o, QString* error) {
                 a.map = ao.value("map").toInt();
                 a.isotope = ao.value("isotope").toInt();
                 a.lonePairs = std::clamp(ao.value("lonePairs").toInt(), 0, 4);  // checked against the chemistry below
+                a.hCount = ao.contains("hCount") ? std::clamp(ao.value("hCount").toInt(), 0, 8) : -1;
                 m.atoms.push_back(a);
             }
             for (const auto& bv : ob.value("bonds").toArray()) {
@@ -262,6 +276,7 @@ std::optional<Document> fromJsonObject(QJsonObject o, QString* error) {
                 b.order = std::clamp(bo.value("order").toInt(1), 1, 3);
                 b.stereo = stereoFrom(bo.value("stereo").toString());
                 b.dbpos = dbposFrom(bo.value("dbpos").toString());
+                b.line = bondLineFromName(bo.value("line").toString());
                 if (m.atom(b.a) && m.atom(b.b)) m.bonds.push_back(b);
             }
             for (const auto& gv : ob.value("groups").toArray()) {
@@ -336,6 +351,19 @@ std::optional<Document> fromJsonObject(QJsonObject o, QString* error) {
             t.color = ob.value("color").toString();
             t.align = ob.value("align").toString();
             d.texts.push_back(t);
+        } else if (type == "brackets") {
+            Bracket b;
+            b.id = ob.value("id").toString();
+            b.x1 = ob.value("x1").toDouble();
+            b.y1 = ob.value("y1").toDouble();
+            b.x2 = ob.value("x2").toDouble(b.x1 + 1);
+            b.y2 = ob.value("y2").toDouble(b.y1 + 1);
+            const QString kind = ob.value("kind").toString("square");
+            b.kind = (kind == "round" || kind == "curly") ? kind : QString("square");
+            b.label = ob.value("label").toString();
+            b.sub = ob.value("sub").toString();
+            b.color = ob.value("color").toString();
+            d.brackets.push_back(b);
         } else if (type == "mechanism") {
             CurvedArrow c;
             c.id = ob.value("id").toString();

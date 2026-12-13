@@ -10,6 +10,30 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+### Added
+- Resonance brackets: **Structure → Resonance Brackets Around Selection** (Ctrl+Shift+B), or right-click a structure →
+  **Brackets Around It**, puts a bracket pair around what is selected (around everything when nothing is).
+  - Enter over them, or a double-click, writes the charge outside the right bracket, the way a resonance hybrid wants it;
+    right-click for a subscript (the *n* of a repeating unit), the shape — square, round or curly — and the colour.
+  - Drag a corner handle to resize them, drag the brackets to move them. They select, copy, duplicate, flip, rotate,
+    align and export like any other object.
+- Resonance and partial bonds: **D** on a bond draws it dashed (a bond being made or broken), **Shift+D** makes it a
+  resonance half bond — one solid line with a dashed one beside it, on the side a double bond would take. The same key
+  again puts the plain lines back, and **F** moves a half bond's dashed line to the other side. Both are also in the
+  right-click **Bond** menu, and neither changes the bond order, so the formula and mass stay as drawn.
+- Hydrogens by hand, without touching the charge: **]** and **[** add and remove one hydrogen on the hovered atom,
+  **Shift+H** goes back to the count the bonds imply, and right-click an atom → **Atom → Hydrogens** picks one from a
+  list. The formula, mass and SMILES follow what is drawn — so a delocalized form such as acetate can be drawn with
+  half bonds and bare oxygens.
+- A new sample, `resonance.cmfx`: the two localized forms of acetate inside one bracket pair with a resonance arrow,
+  and the hybrid below it drawn with half bonds and the charge outside the brackets.
+
+### Changed
+- Documents that use brackets, dashed or resonance bonds, or hand-set hydrogen counts are saved as file format 3.
+  Files that use none of them are still written as format 1, so older versions keep opening them.
+
 ## [0.4.1] - 2026-12-10
 
 ### Fixed

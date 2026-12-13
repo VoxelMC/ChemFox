@@ -799,6 +799,148 @@ TEST_CASE("atoms: isotopes, map numbers and explicit hydrogens") {
     CHECK(d.molecules[0].atom(c)->charge == -1);
 }
 
+TEST_CASE("hydrogens set by hand leave the charge alone") {
+    testApp();
+    Document d;
+    auto ids = edits::insertMolecules(d, {fromSmiles("CCO")}, {0, 0});
+    REQUIRE(ids.size() == 1);
+    Molecule& m = d.molecules[0];
+    const QString ch3 = m.atoms[0].id;
+    REQUIRE(chem::analyze(m).implicitH.value(ch3) == 3);
+    CHECK(chem::info(m).formula == "C2H6O");
+
+    // One hydrogen fewer: the drawing and the formula follow, the charge does not.
+    edits::changeHCount(d, ch3, -1, 3);
+    CHECK(d.molecules[0].atom(ch3)->hCount == 2);
+    CHECK(d.molecules[0].atom(ch3)->charge == 0);
+    CHECK(chem::analyze(d.molecules[0]).implicitH.value(ch3) == 2);
+    CHECK(chem::info(d.molecules[0]).formula == "C2H5O");
+    const double lighter = chem::info(d.molecules[0]).mw;
+
+    // And one more, from what is drawn now.
+    edits::changeHCount(d, ch3, 1, 2);
+    CHECK(d.molecules[0].atom(ch3)->hCount == 3);
+    CHECK(chem::info(d.molecules[0]).mw > lighter);
+
+    // None at all, then back to automatic.
+    edits::setHCount(d, ch3, 0);
+    CHECK(chem::analyze(d.molecules[0]).implicitH.value(ch3) == 0);
+    CHECK(d.molecules[0].atom(ch3)->charge == 0);
+    edits::setHCount(d, ch3, -1);
+    CHECK(d.molecules[0].atom(ch3)->hCount == -1);
+    CHECK(chem::analyze(d.molecules[0]).implicitH.value(ch3) == 3);
+
+    // Too many hydrogens for the element is flagged like any other odd valence.
+    edits::setHCount(d, ch3, 6);
+    CHECK(chem::analyze(d.molecules[0]).badValence.contains(ch3));
+
+    // Saving keeps the count; a plain document has none to keep.
+    auto back = io::fromJson(io::toJson(d, false));
+    REQUIRE(back);
+    CHECK(back->molecules[0].atom(ch3)->hCount == 6);
+}
+
+TEST_CASE("dashed and resonance bonds are drawing, not chemistry") {
+    testApp();
+    Document d;
+    // Acetate drawn as a resonance hybrid: two half bonds to the oxygens.
+    auto ids = edits::insertMolecules(d, {fromSmiles("CC(=O)O")}, {0, 0});
+    REQUIRE(ids.size() == 1);
+    Molecule& m = d.molecules[0];
+    const QString formula = chem::info(m).formula;
+    for (auto& b : m.bonds)
+        if (m.atom(b.a)->el == "O" || m.atom(b.b)->el == "O") {
+            edits::setBondOrder(d, b.id, 1);
+            edits::setBondLine(d, b.id, BondLine::Resonance);
+        }
+    int halves = 0;
+    for (const auto& b : d.molecules[0].bonds) halves += b.line == BondLine::Resonance;
+    CHECK(halves == 2);
+    // The order still says what the chemistry counts, so the formula follows the drawn single bonds.
+    CHECK(chem::info(d.molecules[0]).formula != formula);
+    CHECK(chem::info(d.molecules[0]).ok);
+
+    // The extra dashed line is drawn: a resonance bond covers more than a plain single one.
+    Style st;
+    Renderer r(st);
+    ChemOverlay ov;
+    Document plain = d;
+    for (auto& b : plain.molecules[0].bonds) b.line = BondLine::Plain;
+    QImage with = io::renderImage(d, r, ov, 150), without = io::renderImage(plain, r, ov, 150);
+    auto ink = [](const QImage& im) {
+        int n = 0;
+        for (int y = 0; y < im.height(); ++y)
+            for (int x = 0; x < im.width(); ++x) n += qGray(im.pixel(x, y)) < 128;
+        return n;
+    };
+    CHECK(ink(with) > ink(without));
+
+    // Saved, reopened, and written as format 3 because it needs it.
+    const QByteArray json = io::toJson(d, false);
+    CHECK(json.contains("\"line\": \"resonance\""));
+    CHECK(json.contains("\"version\": 3"));
+    auto back = io::fromJson(json);
+    REQUIRE(back);
+    int backHalves = 0;
+    for (const auto& b : back->molecules[0].bonds) backHalves += b.line == BondLine::Resonance;
+    CHECK(backHalves == 2);
+
+    // A dashed (partial) bond travels the same way, and a document using neither stays format 1.
+    edits::setBondLine(d, d.molecules[0].bonds[0].id, BondLine::Dashed);
+    auto back2 = io::fromJson(io::toJson(d, false));
+    REQUIRE(back2);
+    CHECK(back2->molecules[0].bonds[0].line == BondLine::Dashed);
+    CHECK(io::toJson(plain, false).contains("\"version\": 1"));
+}
+
+TEST_CASE("resonance brackets: charge outside, moved, copied and saved") {
+    testApp();
+    Document d;
+    edits::placeRing(d, {0, 0}, 6, true);
+    const QString id = edits::addBracket(d, QRectF(-2, -2, 4, 4));
+    REQUIRE(d.bracket(id));
+    d.bracket(id)->label = "2-";
+    d.bracket(id)->sub = "n";
+
+    Style st;
+    Renderer r(st);
+    const BracketGeom g = r.bracketGeom(*d.bracket(id));
+    CHECK(g.box.width() == Approx(4 * st.bondLength));
+    CHECK_FALSE(g.labelRect.isNull());
+    CHECK(g.labelRect.left() > g.box.right());        // the charge sits outside the right bracket
+    CHECK(g.subRect.top() > g.labelRect.top());       // the subscript below it
+    CHECK(r.documentBounds(d, ChemOverlay{}).contains(g.bounds));
+
+    // Moving, flipping and duplicating treat them like any other object.
+    edits::moveObjects(d, {id}, {1, 0});
+    CHECK(d.bracket(id)->rect().left() == Approx(-1));
+    edits::transformObjects(d, {id}, -1, 0, 0, 1);
+    CHECK(d.bracket(id)->rect().width() == Approx(4));  // upright, mirrored about its own centre
+    QSet<QString> copies = edits::duplicate(d, {id}, {1, 1});
+    REQUIRE(copies.size() == 1);
+    CHECK(d.brackets.size() == 2);
+    CHECK(d.bracket(*copies.begin())->label == "2-");
+
+    // Round trip, including the shape and colour, and only in a document that has them.
+    d.bracket(id)->kind = "curly";
+    d.bracket(id)->color = "#1f9d55";
+    const QByteArray json = io::toJson(d, false);
+    CHECK(json.contains("\"type\": \"brackets\""));
+    auto back = io::fromJson(json);
+    REQUIRE(back);
+    REQUIRE(back->brackets.size() == 2);
+    CHECK(back->bracket(id)->kind == "curly");
+    CHECK(back->bracket(id)->color == "#1f9d55");
+    CHECK(back->bracket(id)->sub == "n");
+
+    // Copy and paste take the brackets that were selected, and only those.
+    CHECK(io::subset(d, {id}).brackets.size() == 1);
+    // Deleting is by id, like everything else.
+    edits::remove(d, id);
+    CHECK(d.brackets.size() == 1);
+    CHECK_FALSE(d.empty());
+}
+
 TEST_CASE("group as label, duplicate and stacking order") {
     testApp();
     Document d;
