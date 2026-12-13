@@ -388,6 +388,19 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
         }
         return best > -2;
     };
+    // Like nearestOnSide, but it also says which neighbour it found, so the bond to it can be looked up.
+    auto nearestBondOnSide = [&](const QString& at, const QString& other, QPointF along, double side, QString* nid,
+                                 QPointF* out) {
+        const QPointF c = toPt(m.atom(at)->pos());
+        double best = -2;
+        for (const auto& id : m.neighbors(at)) {
+            if (id == other) continue;
+            const QPointF v = unit(toPt(m.atom(id)->pos()) - c);
+            if (dot(v, n) * side <= 1e-6) continue;
+            if (dot(v, along) > best) { best = dot(v, along); *out = v; *nid = id; }
+        }
+        return best > -2;
+    };
     // The end, at a bare atom, of the line offset `o` from this bond: it runs on to meet the nearest other bond on its
     // side, so the bonds join in a clean corner instead of leaving a gap or a spur. Stays put when there's no such bond
     // or the two are too close to parallel for the corner to be short.
@@ -403,35 +416,98 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
 
     QPen pen(color, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     // Dashes about a sixth of a bond long, whatever the style's line width: a bond being made or
-    // broken, or the half bond of a resonance form. (Qt measures the pattern in line widths.)
-    auto dashedPen = [&] {
+    // broken, or the half bond of a resonance form. The pattern is stretched a little to fit the
+    // line it is drawn on, so a bond begins and ends with a whole dash however short it is, instead
+    // of being cut off wherever the pattern happens to land. (Qt measures the pattern in line widths.)
+    const double kGap = 0.65;  // gap as a share of a dash
+    auto dashedPen = [&](double L) {
         QPen dp(color, w, Qt::SolidLine, Qt::FlatCap);
-        const double dash = std::max(1.6, s_.bondLength * 0.16) / std::max(w, 0.05);
-        dp.setDashPattern({dash, dash * 0.65});
+        const double want = std::max(1.6, s_.bondLength * 0.16);
+        const int n = std::max(2, int(std::round((L + want * kGap) / (want * (1 + kGap)))));
+        const double dash = std::max(w, L / (n * (1 + kGap) - kGap)) / std::max(w, 0.05);
+        dp.setDashPattern({dash, dash * kGap});
         return dp;
     };
     const bool dashAll = b.line == BondLine::Dashed && b.stereo == BondStereo::None;
-    p.setPen(dashAll ? dashedPen() : pen);
+    // The pen for one of the bond's own lines, `L` long: dashed throughout for a dashed bond.
+    auto linePen = [&](double L) { return dashAll ? dashedPen(L) : pen; };
+    p.setPen(pen);
     p.setBrush(Qt::NoBrush);
 
     // A line parallel to the bond, `off` points to the side `n` points: the second line of a double
     // bond or the dashed line of a resonance bond. Shortened at unlabelled ends that carry other
     // bonds, and clipped to the label at labelled ones, like the inner line of a double bond.
-    auto parallelLine = [&](double off, const QPen& lp) {
+    auto parallelLine = [&](double off) {
         const QPointF o = n * off;
         const QPointF s1 = pa + o, s2 = pb + o;
         const double trim = sp * 0.9;
         const QPointF i1 = aLab ? clipA(s1, s2) : (m.neighbors(b.a).size() > 1 ? s1 + dir * trim : s1);
         const QPointF i2 = bLab ? clipB(s2, s1) : (m.neighbors(b.b).size() > 1 ? s2 - dir * trim : s2);
-        p.setPen(lp);
+        p.setPen(linePen(len(i2 - i1)));
         p.drawLine(i1, i2);
     };
-    // The half bond of a resonance form: one dashed line beside the solid ones, on the side a
-    // double bond would take (inside a ring).
-    auto drawResonanceLine = [&](double off) {
-        if (b.line != BondLine::Resonance) return;
-        parallelLine(off, dashedPen());
+
+    // Where this bond's dashed partner, offset `o`, ends at a bare atom. When the next bond on its side carries a
+    // dashed partner too, the two meet in a mitred corner, so a ring drawn of half bonds closes as a dashed ring
+    // inside the solid one. Otherwise it stops short, the way a double bond's inner line does.
+    auto dashedEnd = [&](const QString& at, const QString& other, QPointF along, double o, QPointF online,
+                         QPointF trimmed) {
+        if (o == 0) return trimmed;
+        QString nid;
+        QPointF v, q;
+        if (!nearestBondOnSide(at, other, along, o, &nid, &v)) return trimmed;
+        const Bond* nb = m.bondBetween(at, nid);
+        if (!nb || nb->line != BondLine::Resonance) return trimmed;
+        // The neighbour's dashed line: offset from its own axis, on the side a double bond would take there.
+        const Atom* na = m.atom(nb->a);
+        const Atom* nz = m.atom(nb->b);
+        if (!na || !nz) return trimmed;
+        const QPointF np1 = toPt(na->pos()), np2 = toPt(nz->pos());
+        const QPointF nd = unit(np2 - np1);
+        const int ns = doubleBondSide(m, *nb);
+        const double noff = nb->order == 1 ? s_.spacingPt() * (ns ? ns : 1) : -s_.spacingPt() * ns;
+        const QPointF npt = np1 + perp(nd) * noff;
+        const QPointF c = toPt(m.atom(at)->pos());
+        if (!lineIntersect(online, along, npt, nd, &q) || len(q - c) > std::abs(o) * 3) return trimmed;
+        // Mitre the join. Both lines are stroked with flat ends, so stopping each one dead on the corner leaves a
+        // wedge of white outside it. Run each on by half the line width over the tangent of the half angle, which is
+        // where the two outer edges cross, and the corner fills in.
+        const double cosT = dot(along, v), sinT = std::abs(cross(along, v));  // v: towards the neighbour
+        if (sinT > 1e-6) q -= along * (w / 2 * (1 + cosT) / sinT);
+        return q;
     };
+
+    // The bond's lines, each at an offset from the axis, `true` for a dashed one. At a labelled end they all stop the
+    // same distance along the bond — clipped to the label one by one they'd end ragged on a slanted bond, and a half
+    // bond's dashed partner would stop short of the solid line beside it. At a bare atom the bond's own lines run on
+    // to meet its other bonds, while a dashed partner stops short, the way a double bond's inner line does: running
+    // it into the neighbours would cross them at the corners of a ring.
+    auto drawLines = [&](std::initializer_list<std::pair<double, bool>> lines) {
+        const double L = len(pb - pa), trim = sp * 0.9;
+        double ta = 0, tb = L;
+        for (const auto& [o, dashed] : lines) {
+            const QPointF a0 = pa + n * o, b0 = pb + n * o;
+            if (aLab) ta = std::max(ta, dot(clipA(a0, b0) - pa, dir));
+            if (bLab) tb = std::min(tb, dot(clipB(b0, a0) - pa, dir));
+        }
+        for (const auto& [o, dashed] : lines) {
+            const QPointF axis = pa + n * o;
+            QPointF s0 = axis + dir * ta, e0 = axis + dir * tb;
+            if (!aLab)
+                s0 = dashed ? dashedEnd(b.a, b.b, dir, o, axis,
+                                        axis + dir * (m.neighbors(b.a).size() > 1 ? trim : 0.0))
+                            : meetNeighbour(b.a, b.b, dir, o, s0);
+            if (!bLab)
+                e0 = dashed ? dashedEnd(b.b, b.a, -dir, o, axis,
+                                        axis + dir * (m.neighbors(b.b).size() > 1 ? L - trim : L))
+                            : meetNeighbour(b.b, b.a, -dir, o, e0);
+            const double ll = len(e0 - s0);
+            p.setPen(dashed ? dashedPen(ll) : linePen(ll));
+            p.drawLine(s0, e0);
+        }
+    };
+    // A half bond: the bond's own line with a dashed partner beside it, on the side a double bond would take.
+    auto drawHalfBond = [&](double off) { drawLines({{0.0, false}, {off, true}}); };
 
     if (b.order == 1 || inAromaticCircle) {
         switch (b.stereo) {
@@ -504,48 +580,40 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
             return;
         }
         default: {
-            p.drawLine(a, e);
-            int rside = doubleBondSide(m, b);
-            drawResonanceLine(sp * (rside ? rside : 1));
+            if (b.line == BondLine::Resonance) {
+                const int rside = doubleBondSide(m, b);
+                drawHalfBond(sp * (rside ? rside : 1));
+            } else {
+                p.setPen(linePen(len(e - a)));
+                p.drawLine(a, e);
+            }
             return;
         }
         }
     }
 
-    // The lines of a triple or a centred double bond, at these offsets from the axis. At a label they all stop the
-    // same distance along the bond (clipped one by one to the label's box, they'd end ragged on a slanted bond); at a
-    // bare atom the outer ones meet its other bonds.
-    auto drawParallel = [&](std::initializer_list<double> offsets) {
-        const double L = len(pb - pa);
-        double ta = 0, tb = L;
-        for (double o : offsets) {
-            const QPointF a0 = pa + n * o, b0 = pb + n * o;
-            if (aLab) ta = std::max(ta, dot(clipA(a0, b0) - pa, dir));
-            if (bLab) tb = std::min(tb, dot(clipB(b0, a0) - pa, dir));
-        }
-        for (double o : offsets) {
-            QPointF s0 = pa + n * o + dir * ta, e0 = pa + n * o + dir * tb;
-            if (!aLab) s0 = meetNeighbour(b.a, b.b, dir, o, s0);
-            if (!bLab) e0 = meetNeighbour(b.b, b.a, -dir, o, e0);
-            p.drawLine(s0, e0);
-        }
-    };
-
     if (b.order == 3) {
-        drawParallel({-sp, 0.0, sp});
+        drawLines({{-sp, false}, {0.0, false}, {sp, false}});
         return;
     }
 
     int side = doubleBondSide(m, b);
     if (side == 0) {
-        drawParallel({-sp / 2, sp / 2});
-        drawResonanceLine(sp * 1.5);
+        if (b.line == BondLine::Resonance)
+            drawLines({{-sp / 2, false}, {sp / 2, false}, {sp * 1.5, true}});
+        else
+            drawLines({{-sp / 2, false}, {sp / 2, false}});
         return;
     }
-    p.drawLine(a, e);
+    // The bond's own line, with a dashed partner opposite the inner one when this is a half bond.
+    if (b.line == BondLine::Resonance) {
+        drawHalfBond(-sp * side);
+    } else {
+        p.setPen(linePen(len(e - a)));
+        p.drawLine(a, e);
+    }
     // Shorten the inner line at unlabelled ends; labelled ends clip to the label.
-    parallelLine(sp * side, dashAll ? dashedPen() : pen);
-    drawResonanceLine(-sp * side);
+    parallelLine(sp * side);
 }
 
 // ---------------------------------------------------------------------------

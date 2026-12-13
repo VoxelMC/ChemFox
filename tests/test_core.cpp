@@ -8,7 +8,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QMap>
 #include <QRegularExpression>
+#include <climits>
 #include "io/Native.h"
 #include "render/Layout.h"
 #include "style/Style.h"
@@ -891,6 +893,58 @@ TEST_CASE("dashed and resonance bonds are drawing, not chemistry") {
     REQUIRE(back2);
     CHECK(back2->molecules[0].bonds[0].line == BondLine::Dashed);
     CHECK(io::toJson(plain, false).contains("\"version\": 1"));
+}
+
+TEST_CASE("a half bond's dashed line runs level with its solid one") {
+    testApp();
+    // One horizontal bond between two bare carbons, drawn as a half bond.
+    Document d;
+    const QString a = edits::addAtom(d, {2, 3});
+    edits::growBond(d, a, 1, QPointF(5, 3));
+    REQUIRE(d.molecules.size() == 1);
+    REQUIRE(d.molecules[0].bonds.size() == 1);
+    edits::setBondLine(d, d.molecules[0].bonds[0].id, BondLine::Resonance);
+
+    Style st;
+    Renderer r(st);
+    const QImage img = io::renderImage(d, r, ChemOverlay{}, 150);
+
+    // The two lines are the only ink, one row-band each: take the first and last rows carrying any.
+    struct Span { int lo = INT_MAX, hi = -1; };
+    QMap<int, Span> rows;
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x)
+            if (qGray(img.pixel(x, y)) < 128) {
+                Span& sp = rows[y];
+                sp.lo = std::min(sp.lo, x);
+                sp.hi = std::max(sp.hi, x);
+            }
+    REQUIRE(rows.size() >= 2);
+    const Span first = rows.first(), last = rows.last();
+    REQUIRE(first.hi > first.lo);
+    REQUIRE(last.hi > last.lo);
+
+    // Level at both ends, within a dash: the pair reads as one bond, the way a double bond's two
+    // lines do, rather than a short dashed line floating beside a long solid one.
+    const double dash = std::max(1.6, st.bondLength * 0.16) * 150 / 72.0;
+    CHECK(std::abs(first.lo - last.lo) <= dash);
+    CHECK(std::abs(first.hi - last.hi) <= dash);
+
+    // One of the two is dashed: its row has gaps along it, the other none.
+    auto gapsIn = [&](int y, int lo, int hi) {
+        int gaps = 0;
+        bool wasInk = false;
+        for (int x = lo; x <= hi; ++x) {
+            const bool isInk = qGray(img.pixel(x, y)) < 128;
+            gaps += wasInk && !isInk;
+            wasInk = isInk;
+        }
+        return gaps;
+    };
+    const int topGaps = gapsIn(rows.firstKey(), first.lo, first.hi);
+    const int bottomGaps = gapsIn(rows.lastKey(), last.lo, last.hi);
+    CHECK(std::max(topGaps, bottomGaps) >= 1);
+    CHECK(std::min(topGaps, bottomGaps) == 0);
 }
 
 TEST_CASE("resonance brackets: charge outside, moved, copied and saved") {
