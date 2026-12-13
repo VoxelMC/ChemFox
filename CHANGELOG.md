@@ -10,6 +10,14 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+### Fixed
+- A half bond's dashed line is drawn as the partner of its solid one, the way a double bond's two lines are. At a
+  label the two now stop together, instead of the dashed one being trimmed short on its own and left floating beside
+  the bond — most visible on the N–O bonds of a nitro group, where the oxygens' labels leave little room. Where two
+  half bonds meet at a bare atom their dashed lines meet too, in a mitred corner — point to point, with no notch
+  of white left in it — so a ring drawn of half bonds closes as a clean dashed ring inside the solid one. Dashes are also
+  stretched a little to fit the line they sit on, so every line begins and ends with a whole dash, however short.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
