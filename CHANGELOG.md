@@ -10,6 +10,8 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
 ### Fixed
 - A half bond's dashed line is drawn as the partner of its solid one, the way a double bond's two lines are. At a
   label the two now stop together, instead of the dashed one being trimmed short on its own and left floating beside
