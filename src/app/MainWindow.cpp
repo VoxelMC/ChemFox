@@ -328,6 +328,10 @@ void MainWindow::buildMenus() {
     cmd(structure, "Show Labels as Structures", "structure.expandLabels");
     cmd(structure, "Collapse Structures to Labels", "structure.collapseLabels");
     structure->addSeparator();
+    structure->addAction("Resonance &Brackets Around Selection", QKeySequence("Ctrl+Shift+B"), canvas_,
+                         &Canvas::addBracketsAroundSelection)
+        ->setObjectName("structure.brackets");
+    structure->addSeparator();
     for (const auto& group : templates::all()) {
         auto* sub = structure->addMenu(group.name);
         for (const auto& t : group.items) {
@@ -784,8 +788,7 @@ void MainWindow::applyPreferences() {
         autoUpdateAction_->setChecked(s.value(prefs::kAutoUpdate, true).toBool());
     }
     // A pristine untitled document follows a new default style straight away.
-    if (path_.isEmpty() && canvas_->doc().molecules.empty() && canvas_->doc().arrows.empty() &&
-        canvas_->doc().texts.empty() && canvas_->undoStack()->count() == 0)
+    if (path_.isEmpty() && canvas_->doc().empty() && canvas_->undoStack()->count() == 0)
         canvas_->setDocument(blankDocument());
     syncStyleUi();
 }
@@ -1066,6 +1069,8 @@ void MainWindow::showKeyReference() {
 <tr><td>Atom</td><td>X</td><td>Type a label (OMe, CO2Et, NHBoc)</td></tr>
 <tr><td>Atom</td><td>+ / −</td><td>Increase / decrease charge</td></tr>
 <tr><td>Atom</td><td>.</td><td>Radical</td></tr>
+<tr><td>Atom</td><td>] / [</td><td>One hydrogen more / fewer, charge unchanged</td></tr>
+<tr><td>Atom</td><td>Shift+H</td><td>Hydrogens back to automatic</td></tr>
 <tr><td>Atom</td><td>1 / 2 / 3</td><td>Grow a single / double / triple bond</td></tr>
 <tr><td>Atom</td><td>Shift+3…8</td><td>Attach a ring of that size</td></tr>
 <tr><td>Atom / bond</td><td>r</td><td>Attach / fuse a benzene ring</td></tr>
@@ -1073,11 +1078,13 @@ void MainWindow::showKeyReference() {
 <tr><td>Bond</td><td>1 / 2 / 3</td><td>Set bond order</td></tr>
 <tr><td>Bond</td><td>w / h / y</td><td>Wedge / hash / wavy (again: reverse)</td></tr>
 <tr><td>Bond</td><td>f</td><td>Flip wedge direction or double-bond side</td></tr>
+<tr><td>Bond</td><td>d / Shift+D</td><td>Dashed (partial) bond / resonance half bond (again: plain)</td></tr>
 <tr><td>Bond</td><td>Shift+3…8</td><td>Fuse a ring of that size</td></tr>
 <tr><td>Atom / bond</td><td>m / Shift+M</td><td>Start a mechanism arrow / fishhook here; m again on its target finishes it</td></tr>
 <tr><td>Atom</td><td>Shift+L</td><td>Lone pairs: all the atom has, then one fewer each press, then none</td></tr>
 <tr><td>Atom</td><td>Double-click</td><td>Focus the atom: keys then add to it</td></tr>
 <tr><td>Arrow</td><td>Enter / k</td><td>Edit conditions / cycle arrow kind</td></tr>
+<tr><td>Brackets</td><td>Enter</td><td>Charge written outside them</td></tr>
 <tr><td>Mechanism arrow</td><td>k / f</td><td>Electron pair ↔ single electron / curve the other way</td></tr>
 <tr><td>Empty</td><td>C N O … / Shift+3…8 / r</td><td>New atom / ring / benzene at cursor</td></tr>
 <tr><td>Empty</td><td>a / t</td><td>New arrow / text</td></tr>
@@ -1087,6 +1094,7 @@ void MainWindow::showKeyReference() {
 <tr><td>Global</td><td>Ctrl+Z / Ctrl+Shift+Z</td><td>Undo / redo</td></tr>
 <tr><td>Global</td><td>Ctrl+L</td><td>Clean structure (RDKit 2D layout)</td></tr>
 <tr><td>Global</td><td>Ctrl+Shift+A / Ctrl+Shift+N</td><td>Arrange scheme / number compounds</td></tr>
+<tr><td>Global</td><td>Ctrl+Shift+B</td><td>Brackets around the selection (Enter on them writes the charge)</td></tr>
 <tr><td>Global</td><td>Ctrl+Shift+R</td><td>Reaction builder (SMILES / SMARTS)</td></tr>
 <tr><td>Global</td><td>Ctrl+M</td><td>Mapping mode: drag reactant atom → product atom; drag to empty space unmaps</td></tr>
 <tr><td>Global</td><td>Arrow keys (Shift: ×10)</td><td>Nudge selection</td></tr>

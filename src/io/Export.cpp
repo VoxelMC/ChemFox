@@ -47,6 +47,7 @@ Document subset(const Document& d, const QSet<QString>& ids) {
     out.molecules.clear();
     out.arrows.clear();
     out.texts.clear();
+    out.brackets.clear();
     for (const auto& m : d.molecules) {
         bool any = ids.contains(m.id);
         for (const auto& a : m.atoms) any |= ids.contains(a.id);
@@ -55,6 +56,7 @@ Document subset(const Document& d, const QSet<QString>& ids) {
     }
     for (const auto& a : d.arrows) if (ids.contains(a.id)) out.arrows.push_back(a);
     for (const auto& t : d.texts) if (ids.contains(t.id)) out.texts.push_back(t);
+    for (const auto& b : d.brackets) if (ids.contains(b.id)) out.brackets.push_back(b);
     // Mechanism arrows come along when the structures they join do (free ones only if picked themselves).
     out.curved.clear();
     for (const auto& c : d.curved)

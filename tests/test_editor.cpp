@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QKeyEvent>
+#include <QRegularExpression>
 #include <QMenu>
 #include <QTabWidget>
 #include <QLineEdit>
@@ -293,6 +294,117 @@ TEST_CASE("snapshot: stereo labels, all carbons, arrow styles") {
     d.c.zoomToFit();
     QApplication::processEvents();
     d.c.grab().save(dir + "/menus_features.png");
+}
+
+TEST_CASE("hover keys: hydrogens without a charge, dashed and resonance bonds") {
+    testApp();
+    Driver d;
+    d.move({450, 350});
+    d.key(Qt::Key_R, "r");
+    REQUIRE(d.c.doc().molecules.size() == 1);
+
+    // ] and [ change the hydrogens on the hovered atom; the charge stays put.
+    const Atom a0 = d.mol().atoms[0];
+    d.move(d.atomPos(a0));
+    d.key(Qt::Key_BracketRight, "]");
+    CHECK(d.mol().atom(a0.id)->hCount == 2);  // an aromatic CH starts with one
+    CHECK(d.mol().atom(a0.id)->charge == 0);
+    d.key(Qt::Key_BracketLeft, "[");
+    d.key(Qt::Key_BracketLeft, "[");
+    CHECK(d.mol().atom(a0.id)->hCount == 0);
+    CHECK(d.mol().atom(a0.id)->charge == 0);
+    d.key(Qt::Key_BracketLeft, "[");
+    CHECK(d.mol().atom(a0.id)->hCount == 0);  // never below none
+    d.key(Qt::Key_H, "H", Qt::ShiftModifier);
+    CHECK(d.mol().atom(a0.id)->hCount == -1);  // back to automatic
+    d.c.undoStack()->undo();
+    CHECK(d.mol().atom(a0.id)->hCount == 0);
+
+    // d and Shift+D on a bond; the same key again puts the plain lines back.
+    const Bond b0 = d.mol().bonds[0];
+    d.move(d.bondPos(d.mol(), b0));
+    d.key(Qt::Key_D, "d");
+    CHECK(d.mol().bond(b0.id)->line == BondLine::Dashed);
+    d.key(Qt::Key_D, "D", Qt::ShiftModifier);
+    CHECK(d.mol().bond(b0.id)->line == BondLine::Resonance);
+    CHECK(d.mol().bond(b0.id)->order == b0.order);  // the chemistry is untouched
+    // F moves the dashed line of a half bond to the other side.
+    const int before = geom::doubleBondSide(d.mol(), *d.mol().bond(b0.id));
+    d.key(Qt::Key_F, "f");
+    CHECK(geom::doubleBondSide(d.mol(), *d.mol().bond(b0.id)) == -before);
+
+    d.key(Qt::Key_D, "D", Qt::ShiftModifier);
+    CHECK(d.mol().bond(b0.id)->line == BondLine::Plain);
+}
+
+TEST_CASE("brackets: around the selection, hovered, resized, deleted") {
+    testApp();
+    Driver d;
+    d.move({450, 350});
+    d.key(Qt::Key_R, "r");
+    REQUIRE(d.c.doc().molecules.size() == 1);
+
+    // Nothing selected: they go around everything drawn, and end up selected.
+    const QString id = d.c.addBracketsAroundSelection();
+    REQUIRE_FALSE(id.isEmpty());
+    REQUIRE(d.c.doc().bracket(id));
+    const QRectF around = d.c.doc().bracket(id)->rect();
+    CHECK(around.contains(d.mol().bounds()));
+    CHECK(d.c.selection().contains(id));
+
+    // The upright of the left bracket is a hover target; Enter there edits the charge, not the ring.
+    const QPointF bar = d.c.modelToScreen({around.left(), around.center().y()});
+    d.move(bar);
+    CHECK(d.c.doc().bracket(id));
+    d.c.edit("charge", [&](Document& doc) { doc.bracket(id)->label = "2-"; });
+
+    // Drag the top-left corner: that corner follows, the opposite one stays.
+    const QPointF corner = d.c.modelToScreen(around.topLeft());
+    d.move(corner);
+    d.drag(corner, corner + QPointF(-40, -30));
+    const QRectF bigger = d.c.doc().bracket(id)->rect();
+    CHECK(bigger.left() < around.left() - 0.1);
+    CHECK(bigger.top() < around.top() - 0.1);
+    CHECK(bigger.right() == Catch::Approx(around.right()));
+    CHECK(bigger.bottom() == Catch::Approx(around.bottom()));
+    d.c.undoStack()->undo();
+    CHECK(d.c.doc().bracket(id)->rect().left() == Catch::Approx(around.left()));
+
+    // Delete over them removes the brackets and leaves the structure.
+    d.move(bar);
+    d.key(Qt::Key_Delete, "");
+    CHECK(d.c.doc().brackets.empty());
+    CHECK(d.c.doc().molecules.size() == 1);
+}
+
+TEST_CASE("snapshot: resonance forms in brackets, hand-set hydrogens") {
+    QString dir = qEnvironmentVariable("CHEMFOX_SNAPSHOT");
+    if (dir.isEmpty()) return;
+    testApp();
+    Driver d;
+    d.c.edit("setup", [](Document& doc) {
+        // Acetate as a hybrid: two half bonds, the charge outside the brackets.
+        auto ids = edits::insertMolecules(doc, {*chem::fromSmiles("CC(=O)O")}, {0, 0});
+        Molecule* m = doc.molecule(ids[0]);
+        for (auto& b : m->bonds)
+            if (m->atom(b.a)->el == "O" || m->atom(b.b)->el == "O") {
+                b.order = 1;
+                b.line = BondLine::Resonance;
+            }
+        for (auto& a : m->atoms) if (a.el == "O") a.hCount = 0;
+        QString k = edits::addBracket(doc, m->bounds().adjusted(-0.4, -0.4, 0.4, 0.4));
+        doc.bracket(k)->label = "-";
+
+        // A partial bond in a transition state, and a round bracket pair with a subscript.
+        auto ids2 = edits::insertMolecules(doc, {*chem::fromSmiles("CCCC")}, {7, 0});
+        Molecule* m2 = doc.molecule(ids2[0]);
+        m2->bonds[1].line = BondLine::Dashed;
+        QString k2 = edits::addBracket(doc, m2->bounds().adjusted(-0.4, -0.4, 0.4, 0.4), "round");
+        doc.bracket(k2)->sub = "n";
+    });
+    d.c.zoomToFit();
+    QApplication::processEvents();
+    d.c.grab().save(dir + "/resonance.png");
 }
 
 TEST_CASE("the document changing mid-drag cancels the drag instead of crashing") {
@@ -776,7 +888,9 @@ TEST_CASE("hovering an atom hints how to move it, in the tooltip and with this p
     const QString tip = bar.toolTip();
     REQUIRE_FALSE(tip.isEmpty());
     CHECK(tip.contains("move it"));
-    CHECK_FALSE(tip.contains('['));
+    // No markup survives into the tooltip. The hint names the [ and ] keys, so those characters are
+    // in it as text; what must not appear is a token left unread, like [Ctrl] or {drag}.
+    CHECK_FALSE(tip.contains(QRegularExpression(R"(\[[^\[\]]{2,}\])")));
     CHECK_FALSE(tip.contains('{'));
 
     // Qt maps Ctrl to Cmd and Alt to Option on macOS, so the keycaps and the tooltip must name

@@ -105,6 +105,7 @@ void Canvas::documentReplaced() {
     for (const auto& a : doc_.arrows) live.insert(a.id);
     for (const auto& t : doc_.texts) live.insert(t.id);
     for (const auto& c : doc_.curved) live.insert(c.id);
+    for (const auto& b : doc_.brackets) live.insert(b.id);
     selected_.intersect(live);
     rotateIds_.intersect(live);
     if (curvedPending_ && !doc_.resolve(curvedFrom_, nullptr)) curvedPending_ = false;
@@ -119,9 +120,10 @@ QString Canvas::moleculeKey(const Molecule& m) const {
     QString k;
     k.reserve(int(m.atoms.size()) * 24);
     for (const auto& a : m.atoms)
-        k += QString("%1|%2|%3|%4|%5|%6|%7|%8;").arg(a.id, a.el).arg(a.x, 0, 'f', 3).arg(a.y, 0, 'f', 3)
-                 .arg(a.charge).arg(a.radical).arg(a.label).arg(a.isotope);
-    for (const auto& b : m.bonds) k += QString("%1-%2:%3:%4;").arg(b.a, b.b).arg(b.order).arg(int(b.stereo));
+        k += QString("%1|%2|%3|%4|%5|%6|%7|%8|%9;").arg(a.id, a.el).arg(a.x, 0, 'f', 3).arg(a.y, 0, 'f', 3)
+                 .arg(a.charge).arg(a.radical).arg(a.label).arg(a.isotope).arg(a.hCount);
+    for (const auto& b : m.bonds)
+        k += QString("%1-%2:%3:%4:%5;").arg(b.a, b.b).arg(b.order).arg(int(b.stereo)).arg(int(b.line));
     return k;
 }
 
@@ -217,6 +219,22 @@ std::vector<Hit> Canvas::hitTest(QPointF screen) const {
     }
     for (const auto& t : doc_.texts)
         if (renderer_.textRect(t).adjusted(-2, -2, 2, 2).contains(pt)) hits.push_back({Hit::TextHit, t.id, {}, 0.1});
+    for (const auto& b : doc_.brackets) {
+        const BracketGeom g = renderer_.bracketGeom(b);
+        const double tol = std::max(4.0, 6 / zoom_);
+        double dd = std::min(distToSegment(pt, g.leftBar.p1(), g.leftBar.p2()),
+                             distToSegment(pt, g.rightBar.p1(), g.rightBar.p2()));
+        // The arms count too, so a wide pair can be grabbed along its top and bottom.
+        for (const QPainterPath* path : {&g.left, &g.right})
+            for (int i = 0; i + 1 < path->elementCount(); ++i) {
+                const QPainterPath::Element e0 = path->elementAt(i), e1 = path->elementAt(i + 1);
+                if (e1.type == QPainterPath::LineToElement)
+                    dd = std::min(dd, distToSegment(pt, QPointF(e0.x, e0.y), QPointF(e1.x, e1.y)));
+            }
+        const bool onLabel = (!g.labelRect.isNull() && g.labelRect.adjusted(-2, -2, 2, 2).contains(pt)) ||
+                             (!g.subRect.isNull() && g.subRect.adjusted(-2, -2, 2, 2).contains(pt));
+        if (dd < tol || onLabel) hits.push_back({Hit::BracketHit, b.id, {}, (onLabel ? 0.1 : dd / style_.bondLength) + 0.04});
+    }
     for (const auto& ps : renderer_.plusSigns(doc_, overlay_))
         if (ps.rect.adjusted(-2, -2, 2, 2).contains(pt)) hits.push_back({Hit::PlusHit, ps.id(), {}, 0.12});
     for (const auto& c : doc_.curved) {
@@ -261,6 +279,7 @@ QString Canvas::hoverTargetName(const Hit& h) const {
     case Hit::NumberHit: return "number";
     case Hit::CurvedHit: return "mechanism";
     case Hit::PlusHit: return "plus";
+    case Hit::BracketHit: return "bracket";
     default: return {};
     }
 }
@@ -280,19 +299,23 @@ void Canvas::updateStatus() {
         const Atom* a = doc_.molecule(h.molId)->atom(h.id);
         QString what = a->label.isEmpty() ? a->el : a->label;
         emit status(QString("Atom %1 — [C] [N] [O] [S] [P] [F] [H] [l] [b] [i]: element · [Enter]: label · [+] [−]: charge · "
-                            "[1] [2] [3]: grow bond · [Shift]+[3…8]: ring · [r]: benzene · {drag}: new bond · "
-                            "[Ctrl]+[Alt]+{drag}: move it (or drag once selected)%2").arg(what, more));
+                            "[RBracket] [LBracket]: hydrogens · [1] [2] [3]: grow bond · [Shift]+[3…8]: ring · [r]: benzene · "
+                            "{drag}: new bond · [Ctrl]+[Alt]+{drag}: move it (or drag once selected)%2").arg(what, more));
         break;
     }
     case Hit::BondHit:
-        emit status("Bond — [1] [2] [3]: order · [w] [h] [y]: wedge / hash / wavy · [f]: flip · [Shift]+[3…8]: fuse ring · "
-                    "[r]: benzene · {drag}: move molecule" + more);
+        emit status("Bond — [1] [2] [3]: order · [w] [h] [y]: wedge / hash / wavy · [d] [Shift]+[D]: dashed / resonance · "
+                    "[f]: flip · [Shift]+[3…8]: fuse ring · [r]: benzene · {drag}: move molecule" + more);
         break;
     case Hit::ArrowHit:
         emit status("Arrow — [Enter]: conditions · [k]: arrow kind · {drag} an end: resize · {drag} corner or leg: reshape bent arrow · "
                     "[Ctrl]+{drag}: move · {right-click}: more" + more);
         break;
     case Hit::TextHit: emit status("Text — [Enter]: edit" + more); break;
+    case Hit::BracketHit:
+        emit status("Brackets — [Enter]: charge outside them · {drag} a corner: resize · {drag}: move · "
+                    "{right-click}: shape, subscript and colour" + more);
+        break;
     case Hit::PlusHit: emit status("Plus sign — [Delete]: remove it · {right-click}: more" + more); break;
     case Hit::CurvedHit:
         emit status("Mechanism arrow — {drag} curve or handles: shape it · {drag} an end onto an atom or bond: attach it · "
@@ -411,6 +434,20 @@ void Canvas::paintEvent(QPaintEvent*) {
         p.setPen(gp);
         for (const auto& g : guides_) p.drawLine(g);
     }
+    // Corner handles on the brackets under the mouse or selected: drag one to resize them.
+    if (drag_ != Drag::Rotate)
+        for (const auto& b : doc_.brackets) {
+            if (b.id != hover().id && !selected_.contains(b.id)) continue;
+            QPen hp(QColor(66, 133, 244), 1.2);
+            hp.setCosmetic(true);
+            p.setPen(hp);
+            p.setBrush(Qt::white);
+            const QRectF box = renderer_.bracketGeom(b).box;
+            const double k = 3.5 / zoom_;
+            for (QPointF q : {box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()})
+                p.drawRect(QRectF(q - QPointF(k, k), QSizeF(2 * k, 2 * k)));
+        }
+
     // Rotation handle: a line up from the centre to a round grip.
     if (!rotateIds_.isEmpty()) {
         QPointF hp = renderer_.toPt(rotateHandle()), cp = renderer_.toPt(rotateCenter_);
@@ -515,6 +552,8 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
             if (const Arrow* a = doc_.arrow(h.id)) moveRef_ = a->tail();
         } else if (h.kind == Hit::TextHit) {
             for (const auto& t : doc_.texts) if (t.id == h.id) moveRef_ = QPointF(t.x, t.y);
+        } else if (h.kind == Hit::BracketHit) {
+            if (const Bracket* b = doc_.bracket(h.id)) moveRef_ = b->rect().topLeft();
         }
     };
     if (mapMode_) {
@@ -566,6 +605,18 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
+    // A corner of the brackets under the mouse (or selected): drag it to resize them.
+    if (!(mods & Qt::ControlModifier)) {
+        QString bid;
+        const int corner = bracketCornerAt(e->position(), &bid);
+        if (corner >= 0) {
+            pressHit_ = {Hit::BracketHit, bid, {}, 0};
+            dragOrig_ = doc_;
+            dragIndex_ = corner;
+            drag_ = Drag::BracketCorner;
+            return;
+        }
+    }
     // Arrow ends win over anything else close by (an arrow usually points right at an atom).
     if (!(mods & Qt::ControlModifier)) {
         QString arrowId;
@@ -592,7 +643,8 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
     // is selected: otherwise Alt+drag from an atom draws a bond at any angle.
     if (mods & Qt::AltModifier) {
         const bool dup = h.kind == Hit::BondHit || h.kind == Hit::ArrowHit || h.kind == Hit::TextHit ||
-                         h.kind == Hit::CurvedHit || (h.kind == Hit::AtomHit && selected_.contains(h.molId));
+                         h.kind == Hit::CurvedHit || h.kind == Hit::BracketHit ||
+                         (h.kind == Hit::AtomHit && selected_.contains(h.molId));
         if (dup) { startMove(moveSetFor(h)); altDuplicate_ = true; return; }
     }
     if ((mods & Qt::ShiftModifier) && h.kind == Hit::None) { drag_ = Drag::Rubber; rubber_ = {}; return; }
@@ -623,7 +675,8 @@ void Canvas::mousePressEvent(QMouseEvent* e) {
         startMove(moveSetFor(h));
         break;
     }
-    case Hit::TextHit: startMove(moveSetFor(h)); break;
+    case Hit::TextHit:
+    case Hit::BracketHit: startMove(moveSetFor(h)); break;
     case Hit::CurvedHit: dragOrig_ = doc_; drag_ = Drag::CurvedBulge; break;  // drag the curve to reshape it
     case Hit::NumberHit: drag_ = Drag::None; break;
     default:
@@ -694,6 +747,19 @@ void Canvas::mouseMoveEvent(QMouseEvent* e) {
             v = QPointF(std::cos(ang), std::sin(ang)) * len(v);
         }
         preview_ = {pressModel_, pressModel_ + v};
+        break;
+    }
+    case Drag::BracketCorner: {
+        const Bracket* orig = dragOrig_.bracket(pressHit_.id);
+        Bracket* b = doc_.bracket(pressHit_.id);
+        if (!orig || !b) break;
+        const QPointF q = (snapGrid_ && snap) ? snapToGrid(mp) : mp;
+        QRectF r = orig->rect();
+        const bool left = dragIndex_ == 0 || dragIndex_ == 3, top = dragIndex_ <= 1;
+        // The dragged corner follows the mouse; the opposite one stays put.
+        b->setRect(QRectF(QPointF(left ? q.x() : r.left(), top ? q.y() : r.top()),
+                          QPointF(left ? r.right() : q.x(), top ? r.bottom() : q.y()))
+                       .normalized());
         break;
     }
     case Drag::MapLink: {
@@ -945,7 +1011,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
     case Drag::CurvedC1:
     case Drag::CurvedC2:
     case Drag::CurvedFrom:
-    case Drag::CurvedTo: {
+    case Drag::CurvedTo:
+    case Drag::BracketCorner: {
         guides_.clear();
         if (!dragMoved_ && atomMove_) {
             // A click on a selected atom focuses it, as before: keys then act on it.
@@ -970,7 +1037,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
         const QString what = d == Drag::Move ? (altDuplicate_ ? "Duplicate" : atomMove_ ? "Move atom" : "Move")
                              : (d == Drag::CurvedBulge || d == Drag::CurvedC1 || d == Drag::CurvedC2) ? "Shape mechanism arrow"
                              : (d == Drag::CurvedFrom || d == Drag::CurvedTo) ? "Move mechanism arrow end"
-                                                                               : "Reshape arrow";
+                             : d == Drag::BracketCorner ? "Resize brackets"
+                                                        : "Reshape arrow";
         undo_.push(new SnapshotCommand(this, what, dragOrig_, after));
         if (d == Drag::Move && altDuplicate_) { selected_ = moveSet_; emit infoTargetChanged(); }
         break;
@@ -1017,6 +1085,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent* e) {
         }
         for (const auto& a : doc_.arrows) if (r.intersects(renderer_.arrowGeom(a, &doc_).bounds)) selected_.insert(a.id);
         for (const auto& t : doc_.texts) if (r.intersects(renderer_.textRect(t))) selected_.insert(t.id);
+        for (const auto& b : doc_.brackets) if (r.contains(renderer_.bracketGeom(b).bounds)) selected_.insert(b.id);
         for (const auto& c : doc_.curved)
             if (const CurvedGeom g = renderer_.curvedGeom(c, doc_, overlay_); g.ok && r.contains(g.start) && r.contains(g.tip))
                 selected_.insert(c.id);
@@ -1065,6 +1134,7 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
     case Hit::BondHit: selected_ = {h.molId}; update(); break;
     case Hit::ArrowHit: editArrow(h.id); break;
     case Hit::TextHit: editText(h.id); break;
+    case Hit::BracketHit: editBracketLabel(h.id, false); break;
     case Hit::NumberHit: editCompound(h.id); break;
     default: break;
     }
@@ -1245,8 +1315,8 @@ void Canvas::applyToSelection(const QString& key) {
     QString aAct = keymap_.action("atom", key), bAct = keymap_.action("bond", key);
     auto verb = [](const QString& a) { return a.section(':', 0, 0); };
     auto arg = [](const QString& a) { return a.section(':', 1); };
-    bool atomOk = !atoms.isEmpty() && QStringList{"element", "charge", "radical"}.contains(verb(aAct));
-    bool bondOk = !bonds.isEmpty() && QStringList{"order", "stereo", "flip"}.contains(verb(bAct));
+    bool atomOk = !atoms.isEmpty() && QStringList{"element", "charge", "radical", "hcount"}.contains(verb(aAct));
+    bool bondOk = !bonds.isEmpty() && QStringList{"order", "stereo", "flip", "line"}.contains(verb(bAct));
     if (!atomOk && !bondOk) {
         // Nothing applicable in the selection: treat as empty canvas.
         QString action = keymap_.action("empty", key);
@@ -1258,12 +1328,21 @@ void Canvas::applyToSelection(const QString& key) {
             for (const auto& id : atoms) {
                 if (verb(aAct) == "element") edits::setElement(d, id, arg(aAct));
                 else if (verb(aAct) == "charge") edits::changeCharge(d, id, arg(aAct).toInt());
+                else if (verb(aAct) == "hcount") {
+                    if (arg(aAct) == "auto") edits::setHCount(d, id, -1);
+                    else edits::changeHCount(d, id, arg(aAct).toInt(), overlay_.implicitH.value(id, 0));
+                }
                 else edits::toggleRadical(d, id);
             }
         if (bondOk)
             for (const auto& id : bonds) {
                 if (verb(bAct) == "order") edits::setBondOrder(d, id, arg(bAct).toInt());
                 else if (verb(bAct) == "flip") edits::flipBond(d, id);
+                else if (verb(bAct) == "line") {
+                    const QString l = arg(bAct);
+                    edits::setBondLine(d, id, l == "dashed" ? BondLine::Dashed
+                                              : l == "resonance" ? BondLine::Resonance : BondLine::Plain);
+                }
                 else {
                     QString s = arg(bAct);
                     edits::setStereo(d, id, s == "wedge" ? BondStereo::Wedge : s == "hash" ? BondStereo::Hash : BondStereo::Wavy);
@@ -1345,6 +1424,12 @@ void Canvas::runAction(const QString& action, const Hit& h, QPointF cursor) {
         else if (verb == "label") editLabel(id);
         else if (verb == "charge") edit("Charge", [&](Document& d) { edits::changeCharge(d, id, arg.toInt()); });
         else if (verb == "radical") edit("Radical", [&](Document& d) { edits::toggleRadical(d, id); });
+        else if (verb == "hcount") {
+            // Hydrogens by hand, charge untouched: one press adds or removes one from what is drawn.
+            const int shown = overlay_.implicitH.value(id, 0);
+            if (arg == "auto") edit("Hydrogens", [&](Document& d) { edits::setHCount(d, id, -1); });
+            else edit("Hydrogens", [&](Document& d) { edits::changeHCount(d, id, arg.toInt(), shown); });
+        }
         else if (verb == "grow") {
             // Lean toward the mouse (growBond ignores it when it's behind the chain end, so a mouse
             // left where the chain started doesn't curl the chain back).
@@ -1404,6 +1489,14 @@ void Canvas::runAction(const QString& action, const Hit& h, QPointF cursor) {
         return;
     case Hit::BondHit:
         if (verb == "order") edit("Bond order", [&](Document& d) { edits::setBondOrder(d, id, arg.toInt()); });
+        else if (verb == "line") {
+            const Molecule* m = doc_.moleculeOfBond(id);
+            const Bond* b = m ? m->bond(id) : nullptr;
+            const BondLine want = arg == "dashed" ? BondLine::Dashed : arg == "resonance" ? BondLine::Resonance : BondLine::Plain;
+            // The same key again puts the plain lines back.
+            const BondLine line = b && b->line == want ? BondLine::Plain : want;
+            edit("Bond lines", [&](Document& d) { edits::setBondLine(d, id, line); });
+        }
         else if (verb == "stereo") {
             BondStereo s = arg == "wedge" ? BondStereo::Wedge : arg == "hash" ? BondStereo::Hash : BondStereo::Wavy;
             edit("Bond stereo", [&](Document& d) { edits::setStereo(d, id, s); });
@@ -1418,6 +1511,9 @@ void Canvas::runAction(const QString& action, const Hit& h, QPointF cursor) {
         return;
     case Hit::TextHit:
         if (verb == "edit") editText(id);
+        return;
+    case Hit::BracketHit:
+        if (verb == "edit") editBracketLabel(id, false);
         return;
     case Hit::CurvedHit:
         if (verb == "head") edit("Mechanism arrow head", [&](Document& d) { if (auto* c = d.curvedArrow(id)) c->half = !c->half; });
@@ -1790,6 +1886,7 @@ void Canvas::selectAll() {
     for (const auto& a : doc_.arrows) selected_.insert(a.id);
     for (const auto& t : doc_.texts) selected_.insert(t.id);
     for (const auto& c : doc_.curved) selected_.insert(c.id);
+    for (const auto& b : doc_.brackets) selected_.insert(b.id);
     update();
     emit infoTargetChanged();
 }
@@ -1827,6 +1924,7 @@ void Canvas::insertDocument(const Document& source, QPointF at, const QString& u
         for (const auto& m : src->molecules) b |= m.bounds().adjusted(-0.01, -0.01, 0.01, 0.01);
         for (const auto& a : src->arrows) b |= QRectF(a.tail(), a.head()).normalized().adjusted(-0.01, -0.01, 0.01, 0.01);
         for (const auto& t : src->texts) b |= QRectF(t.x, t.y, 0.01, 0.01);
+        for (const auto& k : src->brackets) b |= k.rect();
         QPointF off = at - b.center();
         QHash<QString, QString> atomIds, bondIds, molIds, arrowIds;
         for (auto m : src->molecules) {
@@ -1844,6 +1942,7 @@ void Canvas::insertDocument(const Document& source, QPointF at, const QString& u
         }
         for (auto a : src->arrows) { const QString oldId = a.id; a.id = d.newId("r"); arrowIds[oldId] = a.id; a.translate(off); newIds.insert(a.id); d.arrows.push_back(a); }
         for (auto t : src->texts) { t.id = d.newId("t"); t.x += off.x(); t.y += off.y(); newIds.insert(t.id); d.texts.push_back(t); }
+        for (auto k : src->brackets) { k.id = d.newId("k"); k.translate(off); newIds.insert(k.id); d.brackets.push_back(k); }
         QSet<QString> srcCurved;
         for (const auto& c : src->curved) srcCurved.insert(c.id);
         newIds.unite(edits::copyCurved(d, src->curved, atomIds, bondIds, off, srcCurved));
@@ -2066,6 +2165,25 @@ void Canvas::showContextMenu(QPointF screen) {
                 }
             }
             if (a->label.isEmpty()) {
+                // Hydrogens by hand, charge untouched: for a resonance form or a delocalized ion,
+                // where the valence rules can't guess how many to write.
+                auto* hm = am->addMenu("Hydrogens");
+                const int curH = a->hCount;
+                QAction* autoH = hm->addAction("Automatic", this, [this, atomId] {
+                    edit("Hydrogens", [&](Document& d) { edits::setHCount(d, atomId, -1); });
+                });
+                autoH->setCheckable(true);
+                autoH->setChecked(curH < 0);
+                hm->addSeparator();
+                for (int n = 0; n <= 4; ++n) {
+                    QAction* act = hm->addAction(n == 0 ? QString("None") : QString("%1 H").arg(n), this, [this, atomId, n] {
+                        edit("Hydrogens", [&](Document& d) { edits::setHCount(d, atomId, n); });
+                    });
+                    act->setCheckable(true);
+                    act->setChecked(curH == n);
+                }
+            }
+            if (a->label.isEmpty()) {
                 am->addSeparator();
                 QAction* addH = am->addAction("Add Explicit H", this, [this, atomId] {
                     edit("Add explicit H", [&](Document& d) { edits::addExplicitH(d, atomId); });
@@ -2091,6 +2209,23 @@ void Canvas::showContextMenu(QPointF screen) {
             bm->addAction("Hash", this, [this, bondId] { edit("Bond stereo", [&](Document& d) { edits::setStereo(d, bondId, BondStereo::Hash); }); });
             bm->addAction("Wavy", this, [this, bondId] { edit("Bond stereo", [&](Document& d) { edits::setStereo(d, bondId, BondStereo::Wavy); }); });
             bm->addSeparator();
+            {
+                const BondLine curLine = m->bond(bondId) ? m->bond(bondId)->line : BondLine::Plain;
+                const QList<QPair<QString, BondLine>> lines = {
+                    {"Plain Lines", BondLine::Plain},
+                    {"Dashed (Partial Bond)", BondLine::Dashed},
+                    {QString("Resonance (Half Bond, 1") + QChar(0x00bd) + ")", BondLine::Resonance}};
+                for (const auto& entry : lines) {
+                    const QString label = entry.first;
+                    const BondLine line = entry.second;
+                    QAction* act = bm->addAction(label, this, [this, bondId, line] {
+                        edit("Bond lines", [&](Document& d) { edits::setBondLine(d, bondId, line); });
+                    });
+                    act->setCheckable(true);
+                    act->setChecked(curLine == line);
+                }
+            }
+            bm->addSeparator();
             bm->addAction("Flip", this, [this, bondId] { edit("Flip bond", [&](Document& d) { edits::flipBond(d, bondId); }); });
             menu.addAction("Align Bond Horizontally", this, [this, bondId] {
                 edit("Align bond", [&](Document& d) { edits::alignBond(d, bondId, false); });
@@ -2103,6 +2238,7 @@ void Canvas::showContextMenu(QPointF screen) {
         }
         addTransforms(&menu, ids);
         menu.addSeparator();
+        menu.addAction("Brackets Around It", this, [this] { addBracketsAroundSelection(); });
         menu.addAction("Clean Structure", this, [this, ids] {
             edit("Clean structure", [&](Document& d) {
                 for (const auto& id : ids) if (Molecule* mm = d.molecule(id)) chem::cleanup(*mm);
@@ -2200,6 +2336,37 @@ void Canvas::showContextMenu(QPointF screen) {
         menu.addAction("Delete Structure", this, [this, ids] {
             edit("Delete", [&](Document& d) { for (const auto& id : ids) edits::remove(d, id); });
         });
+    } else if (h.kind == Hit::BracketHit) {
+        const QString bid = h.id;
+        const Bracket* br = doc_.bracket(bid);
+        menu.addAction(br && !br->label.isEmpty() ? QString("Charge (%1)…").arg(br->label) : QString("Charge Outside…"),
+                       this, [this, bid] { editBracketLabel(bid, false); });
+        menu.addAction(br && !br->sub.isEmpty() ? QString("Subscript (%1)…").arg(br->sub) : QString("Subscript…"), this,
+                       [this, bid] { editBracketLabel(bid, true); });
+        auto* km = menu.addMenu("Shape");
+        const QList<QPair<QString, QString>> kinds = {{"Square", "square"}, {"Round", "round"}, {"Curly", "curly"}};
+        for (const auto& entry : kinds) {
+            const QString label = entry.first, kind = entry.second;
+            QAction* act = km->addAction(label, this, [this, bid, kind] {
+                edit("Bracket shape", [&](Document& d) { if (Bracket* x = d.bracket(bid)) x->kind = kind; });
+            });
+            act->setCheckable(true);
+            act->setChecked(br && br->kind == kind);
+        }
+        const QString curColor = br ? br->color : QString();
+        menu.addAction("Colour…", this, [this, bid, curColor] {
+            QColor c = QColorDialog::getColor(curColor.isEmpty() ? style_.color : QColor::fromString(curColor), this,
+                                              "Bracket colour");
+            if (c.isValid()) edit("Bracket colour", [&](Document& d) { if (Bracket* x = d.bracket(bid)) x->color = c.name(); });
+        });
+        if (!curColor.isEmpty())
+            menu.addAction("Default Colour", this, [this, bid] {
+                edit("Bracket colour", [&](Document& d) { if (Bracket* x = d.bracket(bid)) x->color.clear(); });
+            });
+        menu.addSeparator();
+        addArrange(&menu, {bid});
+        menu.addSeparator();
+        menu.addAction("Delete Brackets", this, [this, bid] { edit("Delete", [&](Document& d) { edits::remove(d, bid); }); });
     } else if (h.kind == Hit::PlusHit) {
         const QString pid = h.id;
         menu.addAction("Remove Plus Sign", this, [this, pid] { removePlus(pid); });
@@ -2459,6 +2626,9 @@ void Canvas::showContextMenu(QPointF screen) {
             else insertMolecules(mols, cursor);
         });
         menu.addAction("Add Text Here…", this, [this, cursor] { addTextAt(cursor); });
+        if (!doc_.empty())
+            menu.addAction(selected_.isEmpty() ? "Brackets Around Everything" : "Brackets Around Selection", this,
+                           [this] { addBracketsAroundSelection(); });
         menu.addSeparator();
         auto* styleMenu = menu.addMenu("Style");
         QStringList names = styles::availableNames();
@@ -2491,6 +2661,75 @@ bool Canvas::arrowEndAt(QPointF screen, QString* arrowId, bool* head) const {
         if (dt < best) { best = dt; *arrowId = a.id; *head = false; }
     }
     return best < tol;
+}
+
+int Canvas::bracketCornerAt(QPointF screen, QString* id) const {
+    const double tol = 9.0;  // screen pixels
+    double best = tol;
+    int which = -1;
+    for (const auto& b : doc_.brackets) {
+        if (b.id != hover().id && !selected_.contains(b.id)) continue;
+        const QRectF box = renderer_.bracketGeom(b).box;
+        const QPointF corners[] = {box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft()};
+        for (int i = 0; i < 4; ++i) {
+            const double d = len(toScreen(corners[i]) - screen);
+            if (d < best) { best = d; which = i; *id = b.id; }
+        }
+    }
+    return which;
+}
+
+void Canvas::editBracketLabel(const QString& id, bool subscript) {
+    const Bracket* b = doc_.bracket(id);
+    if (!b) return;
+    bool ok = false;
+    const QString cur = subscript ? b->sub : b->label;
+    const QString text = QInputDialog::getText(
+        this, subscript ? "Subscript" : "Charge",
+        subscript ? "Subscript past the right bracket, e.g. n:" : "Superscript past the right bracket, e.g. 2- :",
+        QLineEdit::Normal, cur, &ok);
+    if (!ok) return;
+    edit(subscript ? "Bracket subscript" : "Bracket charge", [&](Document& d) {
+        if (Bracket* x = d.bracket(id)) {
+            if (subscript) x->sub = text.trimmed();
+            else x->label = text.trimmed();
+        }
+    });
+}
+
+QString Canvas::addBracketsAroundSelection() {
+    // What to enclose: the selection, else everything drawn.
+    QSet<QString> ids = actionTargets();
+    if (ids.isEmpty()) {
+        for (const auto& m : doc_.molecules) ids.insert(m.id);
+        for (const auto& a : doc_.arrows) ids.insert(a.id);
+        for (const auto& t : doc_.texts) ids.insert(t.id);
+    }
+    QRectF box;
+    for (const auto& id : ids) {
+        if (doc_.bracket(id)) continue;  // don't bracket the brackets
+        QString obj = id;
+        if (const Molecule* m = doc_.moleculeOfAtom(id)) obj = m->id;
+        else if (const Molecule* m = doc_.moleculeOfBond(id)) obj = m->id;
+        box |= objectRect(obj);
+    }
+    if (box.isNull() || box.width() <= 0) {
+        emit status("Nothing to put brackets around: draw or select something first.");
+        return {};
+    }
+    // Room to breathe: a quarter of a bond around what they enclose.
+    const double pad = style_.bondLength * 0.25;
+    const QRectF model(renderer_.toModel(box.topLeft() - QPointF(pad, pad)),
+                       renderer_.toModel(box.bottomRight() + QPointF(pad, pad)));
+    QString id;
+    edit("Add brackets", [&](Document& d) { id = edits::addBracket(d, model); });
+    if (!id.isEmpty()) {
+        selected_ = {id};
+        update();
+        emit infoTargetChanged();
+        emit status("Brackets added — Enter (or double-click) writes the charge outside them; drag a corner to resize.");
+    }
+    return id;
 }
 
 QStringList Canvas::commandIds() {
@@ -3122,6 +3361,7 @@ QRectF Canvas::objectRect(const QString& id) const {
         return r;
     }
     for (const auto& t : doc_.texts) if (t.id == id) return renderer_.textRect(t);
+    if (const Bracket* b = doc_.bracket(id)) return renderer_.bracketGeom(*b).bounds;
     if (const CurvedArrow* c = doc_.curvedArrow(id))
         if (const CurvedGeom g = renderer_.curvedGeom(*c, doc_, overlay_); g.ok) return g.bounds;
     return {};

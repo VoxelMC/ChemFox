@@ -88,9 +88,28 @@
       direction, leaning toward the mouse. You can also drag from an atom to draw a bond, or onto another atom to join them.</li>
     <li><b>Bond order:</b> <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> on a bond.</li>
     <li><b>Stereo:</b> <kbd>W</kbd> wedge, <kbd>H</kbd> hash, <kbd>Y</kbd> wavy. Pressing the same key again flips which end is narrow.
-      <kbd>F</kbd> flips a wedge, or moves a double bond's second line to the other side.</li>
+      <kbd>F</kbd> flips a wedge, or moves a double bond's second line — or a half bond's dashed one — to the other side.</li>
     <li><b>Charges and radicals:</b> <kbd>+</kbd> (or <kbd>=</kbd>) and <kbd>-</kbd> change the charge; <kbd>.</kbd> toggles a radical.</li>
+    <li><b>Hydrogens by hand:</b> <kbd>]</kbd> and <kbd>[</kbd> add and remove one hydrogen on the hovered atom <i>without touching the
+      charge</i>, and <kbd>Shift</kbd>+<kbd>H</kbd> goes back to the count the bonds imply. Use it where the valence rules can't guess:
+      a resonance form, a delocalized anion, an atom you want written bare. Right-click an atom → <b>Atom → Hydrogens</b> picks a count
+      from a list. The formula and mass follow what is drawn.</li>
+    <li><b>Partial and resonance bonds:</b> <kbd>D</kbd> draws the bond dashed (a bond being made or broken); <kbd>Shift</kbd>+<kbd>D</kbd>
+      makes it a resonance half bond — one solid line with a dashed one beside it, on the side a double bond would take. The same key
+      again puts the plain lines back, <kbd>F</kbd> moves the dashed line to the other side, and the bond order (so the
+      formula) is left alone. They are also in the right-click <b>Bond</b> menu. The <code>resonance.cmfx</code> sample
+      shows acetate both ways.</li>
   </ul>
+  <h3>Brackets</h3>
+  <ul>
+    <li><b>Structure → Resonance Brackets Around Selection</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>) puts a bracket pair around
+      what is selected, or around everything when nothing is. Right-click a structure → <b>Brackets Around It</b> does the same.</li>
+    <li><kbd>Enter</kbd> over them (or a double-click) writes the <b>charge outside the right bracket</b>, as a resonance hybrid wants it;
+      right-click for a <b>subscript</b> (the <i>n</i> of a repeating unit), the <b>shape</b> (square, round or curly) and the colour.</li>
+    <li>Drag a corner handle to resize them, drag the brackets themselves to move them. They copy, duplicate, flip, rotate and export
+      like anything else; a resonance arrow between the forms is the Resonance arrow kind (<kbd>K</kbd> on an arrow).</li>
+  </ul>
+
   <h3>Chains and rings</h3>
   <ul>
     <li><b>Chains:</b> pick the Chain tool (<kbd>G</kbd>) and drag; the zig-zag follows the mouse. Or build one bond at a time from the
@@ -246,6 +265,8 @@
     <tr><td><kbd>X</kbd></td><td>Type a label</td></tr>
     <tr><td><kbd>+</kbd> <kbd>=</kbd> · <kbd>-</kbd></td><td>Raise · lower the charge</td></tr>
     <tr><td><kbd>.</kbd></td><td>Toggle a radical</td></tr>
+    <tr><td><kbd>]</kbd> · <kbd>[</kbd></td><td>One hydrogen more · fewer, charge unchanged</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>H</kbd></td><td>Hydrogens back to automatic</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>N</kbd></td><td>Compound name and number</td></tr>
     <tr><td><kbd>M</kbd> · <kbd>Shift</kbd>+<kbd>M</kbd></td><td>Start or end a mechanism arrow · a fishhook</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>L</kbd></td><td>Lone pairs: all the atom has, then one fewer each press, then none</td></tr>
@@ -256,6 +277,7 @@
     <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Single, double, triple</td></tr>
     <tr><td><kbd>W</kbd> · <kbd>H</kbd> · <kbd>Y</kbd></td><td>Wedge · hash · wavy (again to reverse)</td></tr>
     <tr><td><kbd>F</kbd></td><td>Flip a wedge or a double bond's side</td></tr>
+    <tr><td><kbd>D</kbd> · <kbd>Shift</kbd>+<kbd>D</kbd></td><td>Dashed (partial) bond · resonance half bond (again: plain)</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>3</kbd>…<kbd>8</kbd> · <kbd>R</kbd></td><td>Fuse a ring · benzene</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>N</kbd></td><td>Compound name and number</td></tr>
     <tr><td><kbd>M</kbd> · <kbd>Shift</kbd>+<kbd>M</kbd></td><td>Start or end a mechanism arrow · a fishhook</td></tr>
@@ -267,9 +289,9 @@
     <tr><td><kbd>F</kbd></td><td>Curve the other way</td></tr>
   </table>
 
-  <h3>On an arrow, text or name</h3>
+  <h3>On an arrow, text, name or brackets</h3>
   <table>
-    <tr><td><kbd>Enter</kbd></td><td>Edit the arrow's conditions, the text, or the name</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Edit the arrow's conditions, the text, the name, or the charge outside brackets</td></tr>
     <tr><td><kbd>K</kbd></td><td>Next arrow kind</td></tr>
   </table>
 
@@ -305,6 +327,7 @@
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></td><td>Arrange scheme</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Align products to reactants</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>Number compounds</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></td><td>Brackets around the selection</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>Reaction Builder</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>M</kbd></td><td>Mapping mode</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>+</kbd> <kbd>-</kbd> · <kbd>Ctrl</kbd>+<kbd>0</kbd> · <kbd>Ctrl</kbd>+<kbd>1</kbd></td><td>Zoom in, out · fit · actual size</td></tr>

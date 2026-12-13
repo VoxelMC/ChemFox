@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QHash>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSet>
 
 namespace cd {
@@ -85,6 +86,17 @@ struct CurvedGeom {
     QRectF bounds;
 };
 
+// A bracket pair as drawn (points): the box it encloses, the two bracket shapes and the label
+// boxes past the right one.
+struct BracketGeom {
+    QRectF box;              // the enclosed area
+    QPainterPath left, right;
+    QLineF leftBar, rightBar;  // the upright of each bracket, for hit-testing
+    double arm = 0;            // how far the arms reach in from each upright
+    QRectF labelRect, subRect; // superscript and subscript past the right bracket (null when empty)
+    QRectF bounds;
+};
+
 // A "+" drawn between two structures on one side of a reaction step.
 struct PlusSign {
     QRectF rect;    // points
@@ -108,6 +120,7 @@ public:
     QRectF moleculeRect(const Molecule& m, const ChemOverlay& ov) const;  // structure only
     QRectF numberRect(const Molecule& m, const ChemOverlay& ov) const;    // number + caption
     QRectF textRect(const TextBox& t) const;
+    BracketGeom bracketGeom(const Bracket& b) const;
     CurvedGeom curvedGeom(const CurvedArrow& c, const Document& d, const ChemOverlay& ov) const;
     // Where each of an atom's lone pairs is drawn (points), in lonePairDirections order.
     std::vector<QPointF> lonePairPoints(const Molecule& m, const Atom& a, const ChemOverlay& ov) const;
@@ -133,6 +146,7 @@ private:
     void drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHash<QString, AtomLabel>& labels,
                   bool inAromaticCircle, const QColor& color, double widthScale = 1.0) const;
     void drawArrow(QPainter& p, const Arrow& a, const Document& d, const Decorations* deco) const;
+    void drawBracket(QPainter& p, const Bracket& b, const Decorations* deco) const;
     void drawArrowHead(QPainter& p, QPointF tip, QPointF dir, int half, int filledMode = -1) const;  // half: 0 full, +1/-1 one barb; filledMode -1 = style
     void drawCurved(QPainter& p, const CurvedArrow& c, const Document& d, const ChemOverlay& ov, const Decorations* deco) const;
     void drawSchemeExtras(QPainter& p, const Document& d, const ChemOverlay& ov) const;
