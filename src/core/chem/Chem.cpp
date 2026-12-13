@@ -136,18 +136,20 @@ Built build(const Molecule& m, bool withConformer, bool withMaps = false) {
         else if (bd.stereo == BondStereo::Wavy) rb->setBondDir(RDKit::Bond::UNKNOWN);
     }
 
-    // Implicit hydrogens: let RDKit compute them, then subtract radicals.
+    // Implicit hydrogens: let RDKit compute them, then subtract radicals. An atom whose hydrogens
+    // were set by hand (hCount) keeps exactly that many, so the formula, mass and SMILES agree with
+    // what the drawing shows.
     try {
         unsigned failed = 0;
         RDKit::MolOps::sanitizeMol(mol, failed, RDKit::MolOps::SANITIZE_ALL ^ RDKit::MolOps::SANITIZE_PROPERTIES);
         mol.updatePropertyCache(false);
         for (const auto& a : m.atoms) {
-            if (!a.label.isEmpty() || a.radical == 0) continue;
+            if (!a.label.isEmpty() || (a.radical == 0 && a.hCount < 0)) continue;
             auto at = mol.getAtomWithIdx(b.atomIdx[a.id]);
-            int h = std::max(0, (int)at->getTotalNumHs() - a.radical);
+            int h = a.hCount >= 0 ? a.hCount : std::max(0, (int)at->getTotalNumHs() - a.radical);
             at->setNoImplicit(true);
             at->setNumExplicitHs(h);
-            at->setNumRadicalElectrons(a.radical);
+            if (a.radical) at->setNumRadicalElectrons(a.radical);
         }
         mol.updatePropertyCache(false);
         RDKit::MolOps::setAromaticity(mol);
@@ -377,7 +379,7 @@ Analysis analyze(const Molecule& m) {
         if (z < 1 || z > 118) continue;
         const auto& allowed = ptable()->getValenceList(z);
         if (std::find(allowed.begin(), allowed.end(), -1) != allowed.end()) continue;
-        int valence = a.radical;
+        int valence = a.radical + std::max(0, a.hCount);
         for (auto* bd : m.bondsOf(a.id)) valence += bd->order;
         int mx = *std::max_element(allowed.begin(), allowed.end());
         if (valence > mx) out.badValence << a.id;

@@ -423,6 +423,15 @@ void alignBond(Document& d, const QString& bondId, bool vertical) {
     transformAbout(d, {m->id}, mid, std::cos(turn), -std::sin(turn), std::sin(turn), std::cos(turn));
 }
 
+QString addBracket(Document& d, QRectF rect, const QString& kind) {
+    Bracket b;
+    b.id = d.newId("k");
+    b.kind = kind;
+    b.setRect(rect.normalized());
+    d.brackets.push_back(b);
+    return b.id;
+}
+
 QString addText(Document& d, QPointF pos, const QString& text) {
     TextBox t;
     t.id = d.newId("t");
@@ -468,6 +477,17 @@ void toggleRadical(Document& d, const QString& atomId) {
 
 void setCharge(Document& d, const QString& atomId, int charge) {
     if (Molecule* m = d.moleculeOfAtom(atomId)) m->atom(atomId)->charge = charge;
+}
+
+void setHCount(Document& d, const QString& atomId, int n) {
+    if (Molecule* m = d.moleculeOfAtom(atomId)) m->atom(atomId)->hCount = n < 0 ? -1 : std::min(n, 8);
+}
+
+void changeHCount(Document& d, const QString& atomId, int delta, int base) {
+    Molecule* m = d.moleculeOfAtom(atomId);
+    if (!m) return;
+    Atom* a = m->atom(atomId);
+    setHCount(d, atomId, std::max(0, (a->hCount >= 0 ? a->hCount : base) + delta));
 }
 
 void setIsotope(Document& d, const QString& atomId, int massNumber) {
@@ -545,6 +565,11 @@ void setBondOrder(Document& d, const QString& bondId, int order) {
     }
 }
 
+void setBondLine(Document& d, const QString& bondId, BondLine line) {
+    if (Molecule* m = d.moleculeOfBond(bondId))
+        if (Bond* b = m->bond(bondId)) b->line = line;
+}
+
 void setStereo(Document& d, const QString& bondId, BondStereo s) {
     Molecule* m = d.moleculeOfBond(bondId);
     if (!m) return;
@@ -566,6 +591,10 @@ void flipBond(Document& d, const QString& bondId) {
         // Cycle: one side -> other side -> centred -> first side.
         int side = doubleBondSide(*m, *b);
         b->dbpos = side == 1 ? DbPos::Right : side == -1 ? DbPos::Center : DbPos::Left;
+    } else if (b->line == BondLine::Resonance) {
+        // A half bond has one dashed line to move: side to side, never centred.
+        int side = doubleBondSide(*m, *b);
+        b->dbpos = side == 1 ? DbPos::Right : DbPos::Left;
     }
 }
 
@@ -668,6 +697,8 @@ void removeObject(Document& d, const QString& id) {
                    d.arrows.end());
     d.texts.erase(std::remove_if(d.texts.begin(), d.texts.end(), [&](auto& x) { return x.id == id; }),
                   d.texts.end());
+    d.brackets.erase(std::remove_if(d.brackets.begin(), d.brackets.end(), [&](auto& x) { return x.id == id; }),
+                     d.brackets.end());
     if (before != d.molecules.size() + d.arrows.size() + d.texts.size()) d.pruneSchemes();
 }
 
@@ -694,6 +725,7 @@ void moveObjects(Document& d, const QSet<QString>& ids, QPointF delta) {
     }
     for (auto& a : d.arrows) if (ids.contains(a.id)) a.translate(delta);
     for (auto& t : d.texts) if (ids.contains(t.id)) { t.x += delta.x(); t.y += delta.y(); }
+    for (auto& b : d.brackets) if (ids.contains(b.id)) b.translate(delta);
 }
 
 bool transformCenter(const Document& d, const QSet<QString>& ids, QPointF* center) {
@@ -702,6 +734,8 @@ bool transformCenter(const Document& d, const QSet<QString>& ids, QPointF* cente
     for (const auto& m : d.molecules) if (ids.contains(m.id)) for (const auto& a : m.atoms) grow(a.pos());
     for (const auto& a : d.arrows) if (ids.contains(a.id)) for (const auto& p : a.path()) grow(p);
     for (const auto& t : d.texts) if (ids.contains(t.id)) grow({t.x, t.y});
+    for (const auto& b : d.brackets)
+        if (ids.contains(b.id)) { grow(b.rect().topLeft()); grow(b.rect().bottomRight()); }
     if (box.isNull()) return false;
     if (center) *center = box.center();
     return true;
@@ -754,6 +788,11 @@ void transformAbout(Document& d, const QSet<QString>& ids, QPointF c, double m11
         if (!ids.contains(t.id)) continue;
         QPointF p = map({t.x, t.y});
         t.x = p.x(); t.y = p.y();
+    }
+    // Brackets stay upright: their two corners move and the box is taken from where they land.
+    for (auto& b : d.brackets) {
+        if (!ids.contains(b.id)) continue;
+        b.setRect(QRectF(map(b.rect().topLeft()), map(b.rect().bottomRight())).normalized());
     }
 }
 
@@ -836,9 +875,11 @@ QSet<QString> duplicate(Document& d, const QSet<QString>& ids, QPointF offset) {
     std::vector<Molecule> mols;
     std::vector<Arrow> arrows;
     std::vector<TextBox> texts;
+    std::vector<Bracket> brackets;
     for (const auto& m : d.molecules) if (ids.contains(m.id)) mols.push_back(m);
     for (const auto& a : d.arrows) if (ids.contains(a.id)) arrows.push_back(a);
     for (const auto& t : d.texts) if (ids.contains(t.id)) texts.push_back(t);
+    for (const auto& b : d.brackets) if (ids.contains(b.id)) brackets.push_back(b);
     const std::vector<CurvedArrow> curved = d.curved;
     QHash<QString, QString> atomIds, bondIds;
     for (auto m : mols) {
@@ -858,6 +899,7 @@ QSet<QString> duplicate(Document& d, const QSet<QString>& ids, QPointF offset) {
     out.unite(copyCurved(d, curved, atomIds, bondIds, offset, ids));
     for (auto a : arrows) { a.id = d.newId("r"); a.translate(offset); out.insert(a.id); d.arrows.push_back(a); }
     for (auto t : texts) { t.id = d.newId("t"); t.x += offset.x(); t.y += offset.y(); out.insert(t.id); d.texts.push_back(t); }
+    for (auto b : brackets) { b.id = d.newId("k"); b.translate(offset); out.insert(b.id); d.brackets.push_back(b); }
     return out;
 }
 
@@ -897,6 +939,7 @@ void restack(Document& d, const QSet<QString>& ids, bool toFront) {
     apply(d.arrows);
     apply(d.texts);
     apply(d.curved);
+    apply(d.brackets);
 }
 
 void cycleArrowKind(Document& d, const QString& arrowId) {

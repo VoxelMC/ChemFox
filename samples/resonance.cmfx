@@ -1,0 +1,246 @@
+{
+    "format": "chemfox",
+    "objects": [
+        {
+            "atoms": [
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a1",
+                    "label": null,
+                    "x": -1.616,
+                    "y": 0.7453
+                },
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a2",
+                    "label": null,
+                    "x": -0.7482,
+                    "y": 0.2485
+                },
+                {
+                    "charge": 0,
+                    "el": "O",
+                    "id": "a3",
+                    "label": null,
+                    "x": -0.7446,
+                    "y": -0.7515
+                },
+                {
+                    "charge": -1,
+                    "el": "O",
+                    "id": "a4",
+                    "label": null,
+                    "x": 0.116,
+                    "y": 0.7515
+                }
+            ],
+            "bonds": [
+                {
+                    "a": "a1",
+                    "b": "a2",
+                    "id": "b5",
+                    "order": 1,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a2",
+                    "b": "a3",
+                    "id": "b6",
+                    "order": 2,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a2",
+                    "b": "a4",
+                    "id": "b7",
+                    "order": 1,
+                    "stereo": "none"
+                }
+            ],
+            "id": "m8",
+            "smiles": "CC(=O)[O-]",
+            "type": "molecule"
+        },
+        {
+            "atoms": [
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a9",
+                    "label": null,
+                    "x": 4.884,
+                    "y": -0.7453
+                },
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a10",
+                    "label": null,
+                    "x": 5.7518,
+                    "y": -0.2485
+                },
+                {
+                    "charge": 0,
+                    "el": "O",
+                    "id": "a11",
+                    "label": null,
+                    "x": 5.7554,
+                    "y": 0.7515
+                },
+                {
+                    "charge": -1,
+                    "el": "O",
+                    "id": "a12",
+                    "label": null,
+                    "x": 6.616,
+                    "y": -0.7515
+                }
+            ],
+            "bonds": [
+                {
+                    "a": "a9",
+                    "b": "a10",
+                    "id": "b13",
+                    "order": 1,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a10",
+                    "b": "a11",
+                    "id": "b14",
+                    "order": 2,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a10",
+                    "b": "a12",
+                    "id": "b15",
+                    "order": 1,
+                    "stereo": "none"
+                }
+            ],
+            "id": "m16",
+            "smiles": "CC(=O)[O-]",
+            "type": "molecule"
+        },
+        {
+            "atoms": [
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a19",
+                    "label": null,
+                    "x": 1.184,
+                    "y": 5.9453
+                },
+                {
+                    "charge": 0,
+                    "el": "C",
+                    "id": "a20",
+                    "label": null,
+                    "x": 2.0518,
+                    "y": 5.4485
+                },
+                {
+                    "charge": 0,
+                    "el": "O",
+                    "hCount": 0,
+                    "id": "a21",
+                    "label": null,
+                    "x": 2.0554,
+                    "y": 4.4485
+                },
+                {
+                    "charge": 0,
+                    "el": "O",
+                    "hCount": 0,
+                    "id": "a22",
+                    "label": null,
+                    "x": 2.916,
+                    "y": 5.9515
+                }
+            ],
+            "bonds": [
+                {
+                    "a": "a19",
+                    "b": "a20",
+                    "id": "b23",
+                    "order": 1,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a20",
+                    "b": "a21",
+                    "id": "b24",
+                    "line": "resonance",
+                    "order": 1,
+                    "stereo": "none"
+                },
+                {
+                    "a": "a20",
+                    "b": "a22",
+                    "id": "b25",
+                    "line": "resonance",
+                    "order": 1,
+                    "stereo": "none"
+                }
+            ],
+            "id": "m26",
+            "smiles": "CC(O)O",
+            "type": "molecule"
+        },
+        {
+            "above": "",
+            "below": "",
+            "hideLetter": true,
+            "id": "r17",
+            "kind": "resonance",
+            "type": "arrow",
+            "x1": 2.9,
+            "x2": 4.5,
+            "y1": 0,
+            "y2": 0
+        },
+        {
+            "id": "t28",
+            "text": "Localized forms (Shift+D on a bond draws a half bond)",
+            "type": "text",
+            "x": -0.6,
+            "y": 2.6
+        },
+        {
+            "id": "t29",
+            "text": "Resonance hybrid: half bonds, hydrogens set by hand, charge outside the brackets",
+            "type": "text",
+            "x": -0.6,
+            "y": 7.6
+        },
+        {
+            "id": "k18",
+            "type": "brackets",
+            "x1": -2.216,
+            "x2": 7.216,
+            "y1": -1.4515,
+            "y2": 1.4515
+        },
+        {
+            "id": "k27",
+            "label": "-",
+            "type": "brackets",
+            "x1": 0.584,
+            "x2": 3.516,
+            "y1": 3.7485,
+            "y2": 6.6515
+        }
+    ],
+    "style": "default",
+    "version": 3,
+    "warnings": {
+        "suppressed": [
+        ],
+        "suppressedInstances": [
+        ]
+    }
+}

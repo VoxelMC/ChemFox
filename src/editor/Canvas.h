@@ -34,8 +34,8 @@ struct ReactionResult {
 };
 
 struct Hit {
-    enum Kind { None, AtomHit, BondHit, NumberHit, ArrowHit, TextHit, CurvedHit, PlusHit } kind = None;
-    QString id;     // atom, bond, arrow, text or mechanism-arrow id; molecule id for numbers
+    enum Kind { None, AtomHit, BondHit, NumberHit, ArrowHit, TextHit, CurvedHit, PlusHit, BracketHit } kind = None;
+    QString id;     // atom, bond, arrow, text, mechanism-arrow or bracket id; molecule id for numbers
     QString molId;  // owning molecule for atoms, bonds, numbers
     double dist = 0;
 };
@@ -140,6 +140,9 @@ public:
     // Mechanism arrows from the keyboard: the first press (on an atom, bond or lone pair) picks where the
     // electrons come from, the second (on an atom or bond, or empty canvas) where they go.
     void startCurved(bool half);
+    // Brackets around the selection (or the whole drawing when nothing is selected), for resonance
+    // forms or a repeating unit. Returns the new brackets' id, or empty when there is nothing to enclose.
+    QString addBracketsAroundSelection();
     // Remove one "+" between structures of a step ("plus:<arrow>:<structure>", as Hit ids name them).
     void removePlus(const QString& plusId);
     bool curvedPending() const { return curvedPending_; }
@@ -189,7 +192,8 @@ protected:
 
 private:
     enum class Drag { None, Pan, BondFromAtom, Chain, Move, Rubber, ArrowHead, ArrowTail, MapLink, DrawArrow,
-                      ArrowCorner, ArrowSegment, DrawCurved, CurvedBulge, CurvedFrom, CurvedTo, CurvedC1, CurvedC2, Rotate };
+                      ArrowCorner, ArrowSegment, DrawCurved, CurvedBulge, CurvedFrom, CurvedTo, CurvedC1, CurvedC2, Rotate,
+                      BracketCorner };
 
     QPointF toPt(QPointF screen) const { return (screen - pan_) / zoom_; }
     QPointF toScreen(QPointF pt) const { return pt * zoom_ + pan_; }
@@ -274,6 +278,10 @@ private:
     void showContextMenu(QPointF screen);
     // The arrow end (tail or head) within a few pixels of a screen point, if any.
     bool arrowEndAt(QPointF screen, QString* arrowId, bool* head) const;
+    // The corner handle of a hovered or selected bracket pair near a screen point: 0 top-left,
+    // 1 top-right, 2 bottom-right, 3 bottom-left. -1 if none.
+    int bracketCornerAt(QPointF screen, QString* id) const;
+    void editBracketLabel(const QString& id, bool subscript);
     QSet<QString> transformTargets(const Hit& h) const;
     std::vector<Step> inferredSteps() const;
     // The structure to line molId up with: its biggest reactant, else its biggest product.

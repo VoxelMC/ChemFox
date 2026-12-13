@@ -365,10 +365,40 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
     QPointF dir = unit(pb - pa);
     QPointF n = perp(dir);
     const double w = s_.lineWidth * widthScale;
+    const double sp = s_.spacingPt();
 
     QPen pen(color, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    p.setPen(pen);
+    // Dashes about a sixth of a bond long, whatever the style's line width: a bond being made or
+    // broken, or the half bond of a resonance form. (Qt measures the pattern in line widths.)
+    auto dashedPen = [&] {
+        QPen dp(color, w, Qt::SolidLine, Qt::FlatCap);
+        const double dash = std::max(1.6, s_.bondLength * 0.16) / std::max(w, 0.05);
+        dp.setDashPattern({dash, dash * 0.65});
+        return dp;
+    };
+    const bool dashAll = b.line == BondLine::Dashed && b.stereo == BondStereo::None;
+    p.setPen(dashAll ? dashedPen() : pen);
     p.setBrush(Qt::NoBrush);
+
+    // A line parallel to the bond, `off` points to the side `n` points: the second line of a double
+    // bond or the dashed line of a resonance bond. Shortened at unlabelled ends that carry other
+    // bonds, and clipped to the label at labelled ones, like the inner line of a double bond.
+    auto parallelLine = [&](double off, const QPen& lp) {
+        const QPointF o = n * off;
+        const QPointF s1 = pa + o, s2 = pb + o;
+        const double trim = sp * 0.9;
+        const bool aLab = la && la->visible, bLab = lb && lb->visible;
+        const QPointF i1 = aLab ? clipA(s1, s2) : (m.neighbors(b.a).size() > 1 ? s1 + dir * trim : s1);
+        const QPointF i2 = bLab ? clipB(s2, s1) : (m.neighbors(b.b).size() > 1 ? s2 - dir * trim : s2);
+        p.setPen(lp);
+        p.drawLine(i1, i2);
+    };
+    // The half bond of a resonance form: one dashed line beside the solid ones, on the side a
+    // double bond would take (inside a ring).
+    auto drawResonanceLine = [&](double off) {
+        if (b.line != BondLine::Resonance) return;
+        parallelLine(off, dashedPen());
+    };
 
     if (b.order == 1 || inAromaticCircle) {
         switch (b.stereo) {
@@ -406,13 +436,15 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
             p.drawPath(path);
             return;
         }
-        default:
+        default: {
             p.drawLine(a, e);
+            int rside = doubleBondSide(m, b);
+            drawResonanceLine(sp * (rside ? rside : 1));
             return;
+        }
         }
     }
 
-    const double sp = s_.spacingPt();
     if (b.order == 3) {
         p.drawLine(a, e);
         p.drawLine(clipA(pa + n * sp, pb + n * sp), clipB(pb + n * sp, pa + n * sp));
@@ -425,17 +457,13 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
         QPointF o = n * (sp / 2);
         p.drawLine(clipA(pa + o, pb + o), clipB(pb + o, pa + o));
         p.drawLine(clipA(pa - o, pb - o), clipB(pb - o, pa - o));
+        drawResonanceLine(sp * 1.5);
         return;
     }
     p.drawLine(a, e);
-    QPointF o = n * (sp * side);
-    QPointF s1 = pa + o, s2 = pb + o;
     // Shorten the inner line at unlabelled ends; labelled ends clip to the label.
-    double trim = sp * 0.9;
-    bool aLab = la && la->visible, bLab = lb && lb->visible;
-    QPointF i1 = aLab ? clipA(s1, s2) : (m.neighbors(b.a).size() > 1 ? s1 + dir * trim : s1);
-    QPointF i2 = bLab ? clipB(s2, s1) : (m.neighbors(b.b).size() > 1 ? s2 - dir * trim : s2);
-    p.drawLine(i1, i2);
+    parallelLine(sp * side, dashAll ? dashedPen() : pen);
+    drawResonanceLine(-sp * side);
 }
 
 // ---------------------------------------------------------------------------
@@ -1380,6 +1408,108 @@ QRectF Renderer::textRect(const TextBox& t) const {
     return QRectF(o.x(), o.y(), std::max(w, f.size * 0.5), lines.size() * f.size * 1.25);
 }
 
+// ---------------------------------------------------------------------------
+// Brackets
+
+BracketGeom Renderer::bracketGeom(const Bracket& b) const {
+    BracketGeom g;
+    const QRectF r = b.rect();
+    g.box = QRectF(toPt(r.topLeft()), toPt(r.bottomRight())).normalized();
+    g.arm = s_.bondLength * 0.22;
+    const double x0 = g.box.left(), x1 = g.box.right(), y0 = g.box.top(), y1 = g.box.bottom();
+    g.leftBar = QLineF(x0, y0, x0, y1);
+    g.rightBar = QLineF(x1, y0, x1, y1);
+    const double a = g.arm;
+    if (b.kind == "round") {
+        // A parenthesis: the upright bows out to the box edge at mid-height and comes back to the
+        // arms' line at top and bottom. The bow is a share of the height, capped so a tall pair
+        // doesn't balloon.
+        const double h = y1 - y0, bow = std::clamp(h * 0.10, a * 0.6, a * 1.4);
+        g.left.moveTo(x0 + bow, y0);
+        g.left.cubicTo(x0 - bow * 0.55, y0 + h * 0.28, x0 - bow * 0.55, y1 - h * 0.28, x0 + bow, y1);
+        g.right.moveTo(x1 - bow, y0);
+        g.right.cubicTo(x1 + bow * 0.55, y0 + h * 0.28, x1 + bow * 0.55, y1 - h * 0.28, x1 - bow, y1);
+        g.leftBar = QLineF(x0, y0 + h * 0.2, x0, y1 - h * 0.2);
+        g.rightBar = QLineF(x1, y0 + h * 0.2, x1, y1 - h * 0.2);
+    } else if (b.kind == "curly") {
+        // A brace: hooks at top and bottom, a spine set in from the box edge, and a point at
+        // mid-height that pokes out past it.
+        const double ym = (y0 + y1) / 2, h = y1 - y0;
+        const double spine = x0 + a * 0.55, tip = x0 - a * 0.15;
+        const double hook = std::min(h * 0.18, a * 1.6);  // how far down the end hooks curl
+        g.left.moveTo(x0 + a, y0);
+        g.left.quadTo(spine, y0, spine, y0 + hook);
+        g.left.lineTo(spine, ym - hook * 0.6);
+        g.left.quadTo(spine, ym - hook * 0.25, tip, ym);
+        g.left.quadTo(spine, ym + hook * 0.25, spine, ym + hook * 0.6);
+        g.left.lineTo(spine, y1 - hook);
+        g.left.quadTo(spine, y1, x0 + a, y1);
+        const double rspine = x1 - a * 0.55, rtip = x1 + a * 0.15;
+        g.right.moveTo(x1 - a, y0);
+        g.right.quadTo(rspine, y0, rspine, y0 + hook);
+        g.right.lineTo(rspine, ym - hook * 0.6);
+        g.right.quadTo(rspine, ym - hook * 0.25, rtip, ym);
+        g.right.quadTo(rspine, ym + hook * 0.25, rspine, ym + hook * 0.6);
+        g.right.lineTo(rspine, y1 - hook);
+        g.right.quadTo(rspine, y1, x1 - a, y1);
+        g.leftBar = QLineF(spine, y0, spine, y1);
+        g.rightBar = QLineF(rspine, y0, rspine, y1);
+    } else {
+        g.left.moveTo(x0 + a, y0);
+        g.left.lineTo(x0, y0);
+        g.left.lineTo(x0, y1);
+        g.left.lineTo(x0 + a, y1);
+        g.right.moveTo(x1 - a, y0);
+        g.right.lineTo(x1, y0);
+        g.right.lineTo(x1, y1);
+        g.right.lineTo(x1 - a, y1);
+    }
+    g.bounds = g.left.boundingRect().united(g.right.boundingRect());
+
+    // Superscript and subscript just past the right bracket, like the charge on an atom.
+    const FontSpec f{s_.font, s_.fontSize};
+    const double cap = capHeight(f), gap = s_.fontSize * 0.2;
+    const double lx = g.bounds.right() + gap;
+    if (!b.label.isEmpty()) {
+        const double w = runsWidth({{b.label, Script::Super}}, f);
+        g.labelRect = QRectF(lx, y0 - cap * 0.2, w, cap);
+        g.bounds |= g.labelRect;
+    }
+    if (!b.sub.isEmpty()) {
+        // The subscript sits on the bracket's foot (the n of a repeating unit), not below it.
+        const double w = runsWidth({{b.sub, Script::Sub}}, f);
+        g.subRect = QRectF(lx, y1 - cap, w, cap);
+        g.bounds |= g.subRect;
+    }
+    return g;
+}
+
+void Renderer::drawBracket(QPainter& p, const Bracket& b, const Decorations* deco) const {
+    const BracketGeom g = bracketGeom(b);
+    const QColor c = !b.color.isEmpty() && QColor::isValidColorName(b.color) ? QColor::fromString(b.color) : s_.color;
+    const double w = s_.lineWidth * 1.2;
+    if (deco && (deco->hoverId == b.id || deco->selected.contains(b.id))) {
+        p.setPen(QPen(deco->hoverId == b.id ? kHover : kSelect, std::max(w * 3.0, 5.0), Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(g.left);
+        p.drawPath(g.right);
+    }
+    p.setPen(QPen(c, w, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(g.left);
+    p.drawPath(g.right);
+
+    // A typed "-" is drawn as a proper minus sign, so "2-" reads as a charge.
+    auto sign = [](QString t) { return t.replace('-', QChar(0x2212)); };
+    const FontSpec f{s_.font, s_.fontSize};
+    if (!b.label.isEmpty())
+        drawRuns(p, {{sign(b.label), Script::Super}}, QPointF(g.labelRect.left(), g.labelRect.bottom()), f, c);
+    if (!b.sub.isEmpty())
+        drawRuns(p, {{sign(b.sub), Script::Sub}}, QPointF(g.subRect.left(), g.subRect.bottom()), f, c);
+}
+
+// ---------------------------------------------------------------------------
 void Renderer::drawSchemeExtras(QPainter& p, const Document& d, const ChemOverlay& ov) const {
     // Plus signs between molecules on the same side of a step.
     const FontSpec f{s_.font, s_.fontSize * 1.3};
@@ -1420,6 +1550,7 @@ QRectF Renderer::documentBounds(const Document& d, const ChemOverlay& ov) const 
     for (const auto& t : d.texts) r |= textRect(t);
     for (const auto& c : d.curved)
         if (const CurvedGeom g = curvedGeom(c, d, ov); g.ok) r |= g.bounds;
+    for (const auto& b : d.brackets) r |= bracketGeom(b).bounds;
     return r;
 }
 
@@ -1433,6 +1564,7 @@ void Renderer::draw(QPainter& p, const Document& d, const ChemOverlay& ov, const
     for (const auto& m : d.molecules) drawMolecule(p, m, ov, deco, changes, maps);
     for (const auto& a : d.arrows) drawArrow(p, a, d, deco);
     for (const auto& c : d.curved) drawCurved(p, c, d, ov, deco);
+    for (const auto& b : d.brackets) drawBracket(p, b, deco);
     if (deco && deco->hoverId.startsWith("plus:"))
         for (const auto& ps : plusSigns(d, ov))
             if (ps.id() == deco->hoverId) {

@@ -41,6 +41,8 @@ QString addArrow(Document& d, QPointF tail, double length = 3.0);
 // mapped to its original and the step shows bond changes. Returns the copies' ids.
 QStringList continueReaction(Document& d, const QStringList& molIds, QPointF tail, QPointF head, QPointF delta);
 QString addText(Document& d, QPointF pos, const QString& text);
+// Brackets around an area (model units), e.g. the resonance forms in `rect`. Returns the new id.
+QString addBracket(Document& d, QRectF rect, const QString& kind = "square");
 // A mechanism (curved) arrow between two ends; a lone-pair start shows a lone pair on its atom if
 // none is drawn yet. Returns the new id, or empty if an end is missing or both ends are the same thing.
 QString addCurved(Document& d, const CurvedEnd& from, const CurvedEnd& to, bool half = false);
@@ -51,6 +53,12 @@ void setLabel(Document& d, const QString& atomId, const QString& text);
 void changeCharge(Document& d, const QString& atomId, int delta);
 void toggleRadical(Document& d, const QString& atomId);
 void setCharge(Document& d, const QString& atomId, int charge);
+// Hydrogens on an atom, without touching its charge: -1 goes back to what the bonds say.
+// `n` is clamped to 0..8.
+void setHCount(Document& d, const QString& atomId, int n);
+// `base` is how many hydrogens the atom shows now (the chemistry's count when none is set by hand),
+// so one press adds or removes one from what is drawn. Never goes below zero.
+void changeHCount(Document& d, const QString& atomId, int delta, int base);
 // Mass number (13 for 13C); 0 = natural abundance.
 void setIsotope(Document& d, const QString& atomId, int massNumber);
 void setMapNumber(Document& d, const QString& atomId, int map);
@@ -69,12 +77,14 @@ int removeExplicitH(Document& d, const QString& atomId);
 // Returns the label atom, or empty with *error set.
 QString groupAsLabel(Document& d, const QSet<QString>& atomIds, const QString& label, QString* error = nullptr);
 void setBondOrder(Document& d, const QString& bondId, int order);
+// Plain, dashed (a partial bond) or resonance (a dashed line beside the solid one).
+void setBondLine(Document& d, const QString& bondId, BondLine line);
 // Set wedge/hash/wavy; applying the same stereo again flips its direction.
 void setStereo(Document& d, const QString& bondId, BondStereo s);
 void flipBond(Document& d, const QString& bondId);
 
 // --- objects -----------------------------------------------------------------
-// Delete any object by id: atom, bond, molecule, arrow, text.
+// Delete any object by id: atom, bond, molecule, arrow, text, brackets.
 void remove(Document& d, const QString& id);
 void moveObjects(Document& d, const QSet<QString>& ids, QPointF delta);
 void cycleArrowKind(Document& d, const QString& arrowId);
