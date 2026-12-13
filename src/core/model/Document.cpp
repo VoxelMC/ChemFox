@@ -93,6 +93,19 @@ ArrowKind arrowKindFromName(const QString& s) {
     return ArrowKind::Forward;
 }
 
+QString bondLineName(BondLine l) {
+    switch (l) {
+    case BondLine::Dashed: return "dashed";
+    case BondLine::Resonance: return "resonance";
+    default: return "plain";
+    }
+}
+BondLine bondLineFromName(const QString& s) {
+    if (s == "dashed") return BondLine::Dashed;
+    if (s == "resonance") return BondLine::Resonance;
+    return BondLine::Plain;
+}
+
 Molecule* Document::molecule(const QString& id) {
     for (auto& m : molecules) if (m.id == id) return &m;
     return nullptr;
@@ -163,6 +176,14 @@ TextBox* Document::text(const QString& id) {
     for (auto& t : texts) if (t.id == id) return &t;
     return nullptr;
 }
+Bracket* Document::bracket(const QString& id) {
+    for (auto& b : brackets) if (b.id == id) return &b;
+    return nullptr;
+}
+const Bracket* Document::bracket(const QString& id) const {
+    for (auto& b : brackets) if (b.id == id) return &b;
+    return nullptr;
+}
 
 void Document::pruneSchemes() {
     auto keep = [&](QStringList& ids) {
@@ -197,6 +218,7 @@ void Document::fixNextId() {
     for (auto& a : arrows) see(a.id);
     for (auto& t : texts) see(t.id);
     for (auto& c : curved) see(c.id);
+    for (auto& b : brackets) see(b.id);
     for (auto& s : schemes) see(s.id);
     nextId = std::max(nextId, mx + 1);
 }

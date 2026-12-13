@@ -22,18 +22,30 @@ struct Atom {
     int map = 0;       // reaction atom-map number; 0 = unmapped
     int isotope = 0;   // mass number shown before the element (13 for 13C, 2 for D); 0 = natural
     int lonePairs = 0; // lone pairs drawn as dot pairs around the atom (0-4); display only
+    // Hydrogens on this atom, set by hand: -1 lets the chemistry work them out from the bonds and
+    // the charge. A number fixes them without touching the charge, for drawings the valence rules
+    // can't guess (a resonance form, a delocalized anion).
+    int hCount = -1;
     QPointF pos() const { return {x, y}; }
     void setPos(QPointF p) { x = p.x(); y = p.y(); }
 };
 
 enum class BondStereo { None, Wedge, Hash, Wavy };
 enum class DbPos { Auto, Left, Right, Center };  // side of the second line, relative to a->b
+// How the bond's lines are drawn, on top of its order. Dashed draws every line dashed: a bond
+// being made or broken. Resonance adds one dashed line beside the solid ones, so a single bond
+// becomes the half bond of a resonance form (order 1.5). Both are drawing only: the order still
+// says what the chemistry counts.
+enum class BondLine { Plain, Dashed, Resonance };
+QString bondLineName(BondLine l);
+BondLine bondLineFromName(const QString& s);
 
 struct Bond {
     QString id, a, b;
     int order = 1;
     BondStereo stereo = BondStereo::None;
     DbPos dbpos = DbPos::Auto;
+    BondLine line = BondLine::Plain;
     bool has(const QString& atom) const { return a == atom || b == atom; }
     QString other(const QString& atom) const { return a == atom ? b : a; }
 };
@@ -138,6 +150,21 @@ struct CurvedArrow {
     QPointF fromOff, toOff, c1, c2;
 };
 
+// Brackets around part of the drawing: the square pair that encloses resonance forms (with the
+// charge written outside the right one), or a repeating unit with its subscript. The two corners
+// give the area they enclose; the brackets are drawn just outside it.
+struct Bracket {
+    QString id;
+    double x1 = 0, y1 = 0, x2 = 1, y2 = 1;
+    QString kind = "square";   // "square", "round", "curly"
+    QString label;             // superscript past the right bracket, e.g. a charge "2-" (markup allowed)
+    QString sub;               // subscript past the right bracket, e.g. "n" (markup allowed)
+    QString color;             // empty = the style's bond colour
+    QRectF rect() const { return QRectF(QPointF(x1, y1), QPointF(x2, y2)).normalized(); }
+    void setRect(QRectF r) { x1 = r.left(); y1 = r.top(); x2 = r.right(); y2 = r.bottom(); }
+    void translate(QPointF d) { x1 += d.x(); x2 += d.x(); y1 += d.y(); y2 += d.y(); }
+};
+
 struct TextBox {
     QString id;
     double x = 0, y = 0;
@@ -167,6 +194,7 @@ struct Document {
     std::vector<Arrow> arrows;
     std::vector<TextBox> texts;
     std::vector<CurvedArrow> curved;  // mechanism arrows
+    std::vector<Bracket> brackets;
     std::vector<Scheme> schemes;
 
     QString styleName = "default";
@@ -188,10 +216,14 @@ struct Document {
     Arrow* arrow(const QString& id);
     const Arrow* arrow(const QString& id) const;
     TextBox* text(const QString& id);
+    Bracket* bracket(const QString& id);
+    const Bracket* bracket(const QString& id) const;
     CurvedArrow* curvedArrow(const QString& id);
     const CurvedArrow* curvedArrow(const QString& id) const;
     const Molecule* moleculeOfBond(const QString& bondId) const;
-    bool empty() const { return molecules.empty() && arrows.empty() && texts.empty() && curved.empty(); }
+    bool empty() const {
+        return molecules.empty() && arrows.empty() && texts.empty() && curved.empty() && brackets.empty();
+    }
     // Model position of a mechanism-arrow end: the atom, the bond's midpoint, or the free point.
     // (The renderer refines atom and lone-pair ends so the arrow stops short of what it points at.)
     // Returns false when the atom or bond is gone.

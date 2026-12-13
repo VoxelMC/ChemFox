@@ -12,7 +12,7 @@ namespace cd::io {
 
 constexpr const char* kMimeType = "application/x-chemfox+json";
 
-// A subset of the document for copy/export: selected molecules, arrows and texts.
+// A subset of the document for copy/export: selected molecules, arrows, texts and brackets.
 Document subset(const Document& d, const QSet<QString>& ids);
 
 // SVG with the native JSON embedded in <metadata>, so figures can be reopened.

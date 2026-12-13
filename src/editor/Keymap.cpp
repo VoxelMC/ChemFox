@@ -35,6 +35,10 @@ Keymap::Map Keymap::defaults() {
     atom["M"] = "curved:full";
     atom["Shift+M"] = "curved:half";
     atom["Shift+L"] = "lonepairs";
+    // Hydrogens by hand, without touching the charge.
+    atom["]"] = "hcount:+1";
+    atom["["] = "hcount:-1";
+    atom["Shift+H"] = "hcount:auto";
 
     auto& bond = m["bond"];
     bond["1"] = "order:1";
@@ -44,6 +48,8 @@ Keymap::Map Keymap::defaults() {
     bond["H"] = "stereo:hash";
     bond["Y"] = "stereo:wavy";
     bond["F"] = "flip";
+    bond["D"] = "line:dashed";
+    bond["Shift+D"] = "line:resonance";
     for (int n = 3; n <= 8; ++n) bond[QString("Shift+%1").arg(n)] = QString("ring:%1").arg(n);
     bond["R"] = "benzene";
     bond["Shift+N"] = "number";
@@ -60,6 +66,7 @@ Keymap::Map Keymap::defaults() {
 
     m["text"]["Enter"] = "edit";
     m["number"]["Enter"] = "edit";
+    m["bracket"]["Enter"] = "edit";
 
     auto& empty = m["empty"];
     for (const char* el : {"C", "N", "O", "S", "P", "F", "H"}) empty[el] = QString("element:") + el;
@@ -149,10 +156,13 @@ std::vector<std::pair<QString, QString>> Keymap::availableActions() {
     std::vector<std::pair<QString, QString>> out;
     const QStringList elements = {"C", "N", "O", "S", "P", "F", "Cl", "Br", "I", "H", "B", "Si", "Se", "Na", "K", "Li", "Mg"};
     for (const auto& el : elements) out.push_back({"atom", "element:" + el});
-    for (const char* a : {"label", "charge:+1", "charge:-1", "radical", "grow:1", "grow:2", "grow:3"}) out.push_back({"atom", a});
+    for (const char* a : {"label", "charge:+1", "charge:-1", "radical", "hcount:+1", "hcount:-1", "hcount:auto",
+                          "grow:1", "grow:2", "grow:3"})
+        out.push_back({"atom", a});
     for (int n = 3; n <= 8; ++n) out.push_back({"atom", QString("ring:%1").arg(n)});
     for (const char* a : {"benzene", "number", "expand", "curved:full", "curved:half", "lonepairs"}) out.push_back({"atom", a});
-    for (const char* a : {"order:1", "order:2", "order:3", "stereo:wedge", "stereo:hash", "stereo:wavy", "flip"})
+    for (const char* a : {"order:1", "order:2", "order:3", "stereo:wedge", "stereo:hash", "stereo:wavy", "flip",
+                          "line:plain", "line:dashed", "line:resonance"})
         out.push_back({"bond", a});
     for (int n = 3; n <= 8; ++n) out.push_back({"bond", QString("ring:%1").arg(n)});
     for (const char* a : {"benzene", "number", "curved:full", "curved:half"}) out.push_back({"bond", a});
@@ -162,6 +172,7 @@ std::vector<std::pair<QString, QString>> Keymap::availableActions() {
     out.push_back({"arrow", "kind"});
     out.push_back({"text", "edit"});
     out.push_back({"number", "edit"});
+    out.push_back({"bracket", "edit"});
     for (const auto& el : elements) out.push_back({"empty", "element:" + el});
     for (int n = 3; n <= 8; ++n) out.push_back({"empty", QString("ring:%1").arg(n)});
     for (const char* a : {"benzene", "arrow", "text", "curved:full", "curved:half"}) out.push_back({"empty", a});
@@ -194,6 +205,11 @@ QString Keymap::describe(const QString& action) {
     if (verb == "grow") return QStringList{"", "Grow single bond", "Grow double bond", "Grow triple bond"}.value(arg.toInt(), action);
     if (verb == "order") return QStringList{"", "Single bond", "Double bond", "Triple bond"}.value(arg.toInt(), action);
     if (verb == "stereo") return arg == "wedge" ? "Wedge" : arg == "hash" ? "Hash" : "Wavy";
+    if (verb == "hcount")
+        return arg == "auto" ? "Hydrogens: back to automatic"
+                             : arg.startsWith('-') ? "One hydrogen fewer (same charge)" : "One hydrogen more (same charge)";
+    if (verb == "line")
+        return arg == "dashed" ? "Dashed (partial) bond" : arg == "resonance" ? "Resonance (half) bond" : "Plain bond lines";
     if (verb == "ring") return arg + "-membered ring";
     if (verb == "group") return "Group " + arg + (labels::customGroups().contains(arg) ? " (custom)" : "");
     if (verb == "tool") return QString("%1 tool").arg(arg.left(1).toUpper() + arg.mid(1));
