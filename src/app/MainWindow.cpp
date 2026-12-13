@@ -788,8 +788,7 @@ void MainWindow::applyPreferences() {
         autoUpdateAction_->setChecked(s.value(prefs::kAutoUpdate, true).toBool());
     }
     // A pristine untitled document follows a new default style straight away.
-    if (path_.isEmpty() && canvas_->doc().molecules.empty() && canvas_->doc().arrows.empty() &&
-        canvas_->doc().texts.empty() && canvas_->undoStack()->count() == 0)
+    if (path_.isEmpty() && canvas_->doc().empty() && canvas_->undoStack()->count() == 0)
         canvas_->setDocument(blankDocument());
     syncStyleUi();
 }

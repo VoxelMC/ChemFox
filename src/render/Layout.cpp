@@ -428,6 +428,8 @@ void layoutGridScheme(Ctx& c, const Scheme& scheme) {
         tb.x += by.x();
         tb.y += by.y();
     }
+    // Brackets travel with the structure they enclose, like the text beside one.
+    for (auto& k : d.brackets) k.translate(shift(k.rect().center() * bl, true) / bl);
 
     QSet<QString> routed;
     for (const auto& l : links) routed.insert(l.a->id);
