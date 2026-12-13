@@ -421,7 +421,6 @@ void Renderer::drawBond(QPainter& p, const Molecule& m, const Bond& b, const QHa
         const QPointF o = n * off;
         const QPointF s1 = pa + o, s2 = pb + o;
         const double trim = sp * 0.9;
-        const bool aLab = la && la->visible, bLab = lb && lb->visible;
         const QPointF i1 = aLab ? clipA(s1, s2) : (m.neighbors(b.a).size() > 1 ? s1 + dir * trim : s1);
         const QPointF i2 = bLab ? clipB(s2, s1) : (m.neighbors(b.b).size() > 1 ? s2 - dir * trim : s2);
         p.setPen(lp);

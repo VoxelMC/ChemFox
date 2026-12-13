@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QKeyEvent>
+#include <QRegularExpression>
 #include <QMenu>
 #include <QTabWidget>
 #include <QLineEdit>
@@ -887,7 +888,9 @@ TEST_CASE("hovering an atom hints how to move it, in the tooltip and with this p
     const QString tip = bar.toolTip();
     REQUIRE_FALSE(tip.isEmpty());
     CHECK(tip.contains("move it"));
-    CHECK_FALSE(tip.contains('['));
+    // No markup survives into the tooltip. The hint names the [ and ] keys, so those characters are
+    // in it as text; what must not appear is a token left unread, like [Ctrl] or {drag}.
+    CHECK_FALSE(tip.contains(QRegularExpression(R"(\[[^\[\]]{2,}\])")));
     CHECK_FALSE(tip.contains('{'));
 
     // Qt maps Ctrl to Cmd and Alt to Option on macOS, so the keycaps and the tooltip must name
