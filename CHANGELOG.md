@@ -10,6 +10,8 @@ in the form `## [x.y.z] - yyyy-mm-dd`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Added
 - Resonance brackets: **Structure → Resonance Brackets Around Selection** (Ctrl+Shift+B), or right-click a structure →
   **Brackets Around It**, puts a bracket pair around what is selected (around everything when nothing is).
